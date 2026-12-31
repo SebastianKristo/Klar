@@ -2,7 +2,7 @@
 #[cfg(not(test))]
 mod smc;
 #[cfg(test)]
-#[path="../Tests/fan_session.rs"]
+#[path = "../Tests/fan_session.rs"]
 mod smc;
 use smc::Smc;
 use std::{
@@ -62,18 +62,8 @@ impl<T: Controller> Drop for Guard<'_, T> {
         }
     }
 }
-fn speed(profile: u8, thermal: u8, min: f32, max: f32, baseline: f32) -> Option<f32> {
-    if !baseline.is_finite() || thermal > 3 {
-        return None;
-    }
-    let fraction = match (profile, thermal) {
-        (2, _) | (1, 2..=3) => 1.,
-        (1, 1) => 0.75,
-        (1, 0) => 0.40,
-        _ => return None,
-    };
-    Some((max * fraction).ceil().max(baseline).clamp(min, max))
-}
+mod fan_policy;
+use fan_policy::desired_speed as speed;
 fn serve(s: &Smc, stream: &mut UnixStream, count: u8) -> Result<(), ()> {
     let mut guard = Guard {
         device: s,
@@ -84,6 +74,7 @@ fn serve(s: &Smc, stream: &mut UnixStream, count: u8) -> Result<(), ()> {
     let mut last = start;
     let mut baseline = [0.; 2];
     let mut prior = None;
+    let mut idle_since = None;
     loop {
         let mut b = [0u8];
         stream.read_exact(&mut b).map_err(|_| ())?;
@@ -92,13 +83,29 @@ fn serve(s: &Smc, stream: &mut UnixStream, count: u8) -> Result<(), ()> {
             || start.elapsed() >= Duration::from_secs(900)
             || last.elapsed() > Duration::from_secs(5)
         {
-            if !guard.reset() {
+            if (guard.armed || prior.is_none() && idle_since.is_none()) && !guard.reset() {
                 return Err(());
             }
             let _ = stream.write_all(&[0]);
             return Ok(());
         }
         last = Instant::now();
+        // Auto immediately returns ownership to macOS. Keep the authenticated
+        // connection idle for up to a minute to permit quick profile changes.
+        if profile == 3 && heat <= 3 {
+            if guard.armed && !guard.reset() {
+                return Err(());
+            }
+            prior = None;
+            let idle = idle_since.get_or_insert_with(Instant::now);
+            if idle.elapsed() >= Duration::from_secs(60) {
+                stream.write_all(&[0]).map_err(|_| ())?;
+                return Ok(());
+            }
+            stream.write_all(&[3]).map_err(|_| ())?;
+            continue;
+        }
+        idle_since = None;
         if profile > 2 || heat > 3 {
             return Err(());
         }

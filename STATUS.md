@@ -1,8 +1,18 @@
-# Klar 4.0.0 for Mac og Windows
+# Klar 4.1.0 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.1
+
+På Mac lukker den røde knappen hovedvinduet. Når Klar vises i menylinjen, skjules Dock-ikonet til du åpner hovedvinduet igjen. Klikk på menylinjeikonet og velg Åpne Klar. Bruk Avslutt Klar i tannhjulmenyen for å stoppe appen. Oppdateringssjekken fortsetter også uten hovedvindu.
+
+Auto lar macOS styre viftene. Før du starter en manuell økt, leser Klar målet på hver vifte. Hvis macOS allerede ber om minst den valgte hastigheten, forblir Auto aktiv. Cool er et minimum for kjøling, ingen stillemodus. Max velger maskinens øvre grense. Maskinvaren kan avvise endringer selv om målinger er tilgjengelige.
+
+En ny manuell økt krever godkjenning fra en administrator. Klar bruker fortsatt en tidsbegrenset hjelper. Etter retur til Auto avslutter hjelperen etter 60 sekunder uten nytt valg. Grensen på 15 minutter gjelder hele økten. Ved avvisning må du aktivere knappene igjen med Prøv igjen. Appen må ligge i /Applications/Klar.app.
+
+På Windows kan du sortere fem prosesser etter arbeidsminne eller CPU i hurtigmenyen. Windows oppgir andel av total CPU. Mac viser 100 prosent per kjerne og inkluderer underprosesser. Begge appene bruker samme Rust-beregning for rangering, CPU-forbruk og lyseffektene på ikonene.
 
 ## Nytt i 4.0
 

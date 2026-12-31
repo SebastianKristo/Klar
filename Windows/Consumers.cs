@@ -16,6 +16,47 @@ public partial class Main {
     Sample? previousSample;
     List<Consumer> top=[];
     bool collecting,expanded;
+    bool rankCpu;
+    StackPanel previewRows=null!;
+    IEnumerable<Consumer> Leaders(bool cpu){
+        var scores=top.Select(p=>cpu?p.Cpu:(double)p.Ram).ToArray();
+        return Native.Leaders(scores).Select(i=>top[i]);
+    }
+    void Preview(){
+        previewRows.Children.Clear();
+        foreach(var item in Leaders(rankCpu)){
+            var row=new DockPanel{Margin=new Thickness(4,4,4,4)};
+            var percent=new TextBlock{Text=item.Cpu<0?"–":$"{item.Cpu:0.#} %",Width=68,TextAlignment=TextAlignment.Right,
+                Foreground=item.Cpu>=75?Brushes.LightSalmon:item.Cpu>=40?Brushes.Khaki:Brushes.Lavender};
+            var size=new TextBlock{Text=Scan.Bytes(item.Ram),Width=90,TextAlignment=TextAlignment.Right};
+            DockPanel.SetDock(percent,Dock.Right);DockPanel.SetDock(size,Dock.Right);
+            row.Children.Add(percent);row.Children.Add(size);
+            row.Children.Add(new TextBlock{Text=item.Name,TextTrimming=TextTrimming.CharacterEllipsis});
+            previewRows.Children.Add(row);
+        }
+        if(previewRows.Children.Count==0)previewRows.Children.Add(new TextBlock{Text="Samler målinger …"});
+    }
+    Border MakePreview(){
+        var body=new StackPanel();
+        var header=new DockPanel();
+        var cpu=new Button{Padding=new Thickness(6,3,6,3),Width=61};
+        var ram=new Button{Padding=new Thickness(6,3,6,3),Width=78};
+        void Sort(bool byCpu){
+            rankCpu=byCpu;
+            cpu.Content=byCpu?"CPU ↓":"CPU";ram.Content=byCpu?"Minne":"Minne ↓";
+            cpu.Foreground=byCpu?Brushes.Aquamarine:Brushes.Lavender;
+            ram.Foreground=byCpu?Brushes.Lavender:Brushes.Aquamarine;
+            Preview();
+        }
+        cpu.Click+=(_,_)=>Sort(true);ram.Click+=(_,_)=>Sort(false);
+        DockPanel.SetDock(cpu,Dock.Right);DockPanel.SetDock(ram,Dock.Right);
+        header.Children.Add(cpu);header.Children.Add(ram);
+        header.Children.Add(new TextBlock{Text="Topp 5 prosesser",FontWeight=FontWeights.SemiBold});
+        body.Children.Add(header);
+        previewRows=new StackPanel();body.Children.Add(previewRows);Sort(rankCpu);
+        return new Border{Child=body,Padding=new Thickness(12,8,12,11),Margin=new Thickness(4),
+            CornerRadius=new CornerRadius(15),Background=new LinearGradientBrush(Color.FromArgb(56,160,137,255),Color.FromArgb(24,255,255,255),58)};
+    }
     int requestId;
     StackPanel details=null!,list=null!;
     TextBlock detailName=null!,uptime=null!,processor=null!,numbers=null!;
@@ -34,12 +75,12 @@ public partial class Main {
         return s;
     }
     async void UpdateConsumers(){
-        if(networkMode||!expanded||collecting||panel==null)return;
+        if(collecting||panel==null)return;
         int id=requestId;
         collecting=true;
         try{
             var sample=await Task.Run(Collect);
-            if(id!=requestId||!expanded||panel==null)return;
+            if(id!=requestId||panel==null)return;
             var older=previousSample;
             previousSample=sample;
             top=new();
@@ -47,11 +88,12 @@ public partial class Main {
                 var v=pair.Value;double busy=-1;
                 if(older!=null&&older.Apps.TryGetValue(pair.Key,out var p)){
                     double dt=(sample.Time-older.Time)/(double)Stopwatch.Frequency;
-                    busy=Native.klar_rate(p.ticks,v.ticks,dt)/100000.0/Environment.ProcessorCount;
+                    busy=Native.klar_process_cpu(p.ticks,v.ticks,dt,TimeSpan.TicksPerSecond,(uint)Environment.ProcessorCount);
                 }
                 top.Add(new Consumer(v.name,v.bytes,busy));
             }
-            ShowConsumers();
+            Preview();
+            if(expanded&&!networkMode&&extraMode<0)ShowConsumers();
         }catch(Exception ex)when(ex is System.ComponentModel.Win32Exception or InvalidOperationException){
             if(id==requestId)numbers.Text="Ingen tilgjengelige prosessdata";
         }finally{if(id==requestId)collecting=false;}
@@ -94,8 +136,7 @@ public partial class Main {
         uptime.Text=$"Oppetid\n{elapsed.Days} d  {elapsed.Hours} t";
         processor.Text=memoryChart?StatsMemory():$"Logiske prosessorer\n{Environment.ProcessorCount}";
         list.Children.Clear();
-        var sorted=memoryChart?top.OrderByDescending(x=>x.Ram):top.Where(x=>x.Cpu>=0).OrderByDescending(x=>x.Cpu);
-        foreach(var app in sorted.Take(5)){
+        foreach(var app in Leaders(!memoryChart)){
             var row=new DockPanel{Margin=new Thickness(4,6,4,6)};
             var percentage=app.Cpu<0?"—":$"{app.Cpu:0.0} %";
             var value=new TextBlock{Text=$"{Scan.Bytes(app.Ram)}     {percentage}",Foreground=app.Cpu>=80?Brushes.LightSalmon:app.Cpu>=50?Brushes.Khaki:Brushes.White,FontWeight=FontWeights.SemiBold};

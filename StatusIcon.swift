@@ -21,6 +21,9 @@ private final class StatusPanel:NSPanel {
     private(set) var item:NSStatusItem?
     private var popup:StatusPanel?
     static var showMain:(()->Void)?
+    private var updateLoop:Task<Void,Never>?
+    private weak var mainWindow:NSWindow?
+    private var quitting=false
     static var updates:(()->Void)?
     private var cpuTask:Task<Void,Never>?
     static var settings:(()->Void)?
@@ -28,8 +31,43 @@ private final class StatusPanel:NSPanel {
 
     func applicationDidFinishLaunching(_ notification:Notification){
         Self.current=self
+        NotificationCenter.default.addObserver(self,selector:#selector(closing(_:)),name:NSWindow.willCloseNotification,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(activated(_:)),name:NSWindow.didBecomeKeyNotification,object:nil)
+        updateLoop=Task {
+            while !Task.isCancelled {
+                if let release=try? await KlarRelease.latest() {
+                    Self.model.availableVersion=release.newer ? release.version:nil
+                }
+                do {try await Task.sleep(for:.seconds(21600))} catch {return}
+            }
+        }
         apply()
         NotificationCenter.default.addObserver(self,selector:#selector(refresh),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+    }
+    func register(_ window:NSWindow){
+        mainWindow=window
+        foreground()
+    }
+    func foreground(){
+        if NSApp.activationPolicy() == .accessory {NSApp.setActivationPolicy(.regular)}
+    }
+    @objc private func activated(_ note:Notification){
+        if let window=note.object as? NSWindow,window === mainWindow {foreground()}
+    }
+    @objc private func closing(_ note:Notification){
+        guard let window=note.object as? NSWindow,(window === mainWindow || window.identifier?.rawValue == "main") else{return}
+        DispatchQueue.main.async { [weak self] in
+            guard let self,!self.quitting,self.mainWindow?.isVisible != true else{return}
+            if self.item?.isVisible != true {self.apply()}
+            if self.item?.isVisible == true {NSApp.setActivationPolicy(.accessory)}
+        }
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
+        if mainWindow?.isVisible != true {foreground();Self.showMain?();return false}
+        return true
+    }
+    func applicationWillTerminate(_ notification:Notification){
+        quitting=true;updateLoop?.cancel();cpuTask?.cancel()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {false}
     @objc private func refresh(){
@@ -42,7 +80,7 @@ private final class StatusPanel:NSPanel {
             dismiss()
             if let item {NSStatusBar.system.removeStatusItem(item);self.item=nil}
         }
-        guard enabled else{return}
+        guard enabled else{foreground();return}
         if item==nil {item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)}
         guard let item,let button=item.button else{return}
         item.isVisible=true

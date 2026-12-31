@@ -12,7 +12,7 @@ struct VitalGrid:View {
     @ViewBuilder func card<Plot:View>(_ id:Int,_ title:String,_ icon:String,_ tint:Color,_ badge:String,_ value:String,_ foot:String,@ViewBuilder plot:()->Plot)->some View{
         let content = VStack(alignment:.leading,spacing:6){
             HStack(spacing:5){
-                Image(systemName:icon).foregroundStyle(tint)
+                Prism(kind:[3:7,8:3,1:4,0:6,4:5][id] ?? 0,symbol:icon,size:19)
                 Text(title).bold()
                 Spacer()
                 Text(badge).font(.caption).padding(.horizontal,5).padding(.vertical,3).background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:5))
@@ -121,7 +121,7 @@ struct VitalGrid:View {
                 let f=data.fan
                 VStack(alignment:.leading,spacing:7){
                     HStack{
-                        Label("Vifte",systemImage:"fanblades.fill").foregroundStyle(.mint)
+                        Prism(kind:5,symbol:"fanblades.fill",size:19);Text("Vifte").bold()
                         Spacer()
                         if f.rpm>=0 && f.limit>0 {Text("\(min(100,Int(f.rpm)*100/Int(f.limit))) %").font(.caption)}
                     }

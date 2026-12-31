@@ -114,7 +114,20 @@ impl Smc {
         if info.kind != BYTE || info.size != 1 || self.call(k, 6, 1, &[on as u8]).is_none() {
             return false;
         }
-        self.read(k) == Some(on as u8 as f32)
+        self.confirm(k, on as u8 as f32, 0.)
+    }
+    #[cfg(klar_helper)]
+    fn confirm(&self, key: Key, goal: f32, tolerance: f32) -> bool {
+        for delay in [0, 15, 35, 70, 120] {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            if self
+                .read(key)
+                .is_some_and(|v| (v - goal).abs() <= tolerance)
+            {
+                return true;
+            }
+        }
+        false
     }
     #[cfg(klar_helper)]
     pub fn target(&self, i: u8, rpm: f32) -> bool {
@@ -131,7 +144,7 @@ impl Smc {
         info.kind == FLOAT
             && info.size == 4
             && self.call(key, 6, 4, &rpm.to_le_bytes()).is_some()
-            && self.read(key).is_some_and(|v| (v - rpm).abs() <= 2.)
+            && self.confirm(key, rpm, 2.)
     }
 }
 #[cfg(not(klar_helper))]
@@ -195,5 +208,40 @@ pub extern "C" fn klar_temperatures(cpu: &mut f64, gpu: &mut f64) {
     }
     if counts[1] > 0 {
         *gpu = totals[1] / counts[1] as f64
+    }
+}
+
+// No writes or authorization in the probe. Check every fan before asking the
+// user to start a privileged session. A high measured RPM alone is not proof
+// that the system target is high.
+#[cfg(not(klar_helper))]
+#[no_mangle]
+pub extern "C" fn klar_fan_probe(profile: u32, thermal: u32) -> i32 {
+    let Some(s) = Smc::open() else { return -1 };
+    let Some(count) = s.count() else { return -1 };
+    let mut needed = false;
+    for i in 0..count {
+        let Some((min, max)) = s.bounds(i) else {
+            return -1;
+        };
+        let (Some(mode), Some(target), Some(_actual)) =
+            (s.mode(i), s.value(i, b"Tg"), s.value(i, b"Ac"))
+        else {
+            return -1;
+        };
+        if mode != 0. {
+            return -2;
+        }
+        let Some(change) =
+            super::fan_policy::needs_change(profile as u8, thermal as u8, min, max, target)
+        else {
+            return -1;
+        };
+        needed |= change;
+    }
+    if needed {
+        1
+    } else {
+        0
     }
 }

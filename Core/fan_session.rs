@@ -26,7 +26,7 @@ impl Drop for Folder {
 }
 #[no_mangle]
 pub extern "C" fn klar_fan_order(profile: u32, thermal: u32) -> u32 {
-    let order = profile.min(2) | (thermal.min(3) << 4);
+    let order = profile.min(3) | (thermal.min(3) << 4);
     let _ = ORDER.try_update(SeqCst, SeqCst, |n| {
         Some((n.wrapping_add(256) & !255) | order)
     });
@@ -52,6 +52,18 @@ fn session() -> Option<i32> {
     if hash.len() != 64 || !hash.bytes().all(|v| v.is_ascii_hexdigit()) {
         return None;
     }
+    let digest = Command::new("/usr/bin/openssl")
+        .args(["dgst", "-sha256", "-r", HELPER])
+        .output()
+        .ok()?;
+    if !digest.status.success()
+        || String::from_utf8_lossy(&digest.stdout)
+            .split_whitespace()
+            .next()
+            != Some(hash)
+    {
+        return Some(4);
+    }
     let script = format!(
         r#"do shell script "test $(/usr/bin/openssl dgst -sha256 -r {HELPER} | /usr/bin/cut -d ' ' -f 1) = {hash} && exec {HELPER} {nonce}" with administrator privileges"#
     );
@@ -59,7 +71,7 @@ fn session() -> Option<i32> {
         .args(["-e", &script])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .ok()?;
     let begin = Instant::now();
@@ -71,7 +83,13 @@ fn session() -> Option<i32> {
             }
         }
         if child.try_wait().ok()?.is_some() {
-            return Some(1);
+            let result = child.wait_with_output().ok()?;
+            let error = String::from_utf8_lossy(&result.stderr);
+            return Some(if error.contains("-128") || error.contains("-60005") {
+                1
+            } else {
+                5
+            });
         }
         if begin.elapsed() > Duration::from_secs(90) {
             let _ = child.kill();
@@ -107,7 +125,7 @@ fn session() -> Option<i32> {
         socket.read_exact(&mut reply).ok()?;
         match reply[0] {
             0 => return Some(0),
-            1 | 2 => STATUS.store(reply[0] as u32, SeqCst),
+            1 | 2 | 3 => STATUS.store(reply[0] as u32, SeqCst),
             _ => return Some(2),
         }
         sleep(Duration::from_millis(400))

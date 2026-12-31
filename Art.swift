@@ -116,6 +116,8 @@ struct Glass:View {
             Gem(a:a).fill(LinearGradient(colors:[a.tint,a.tint.opacity(0.55),a.deep,a.tint.opacity(0.72)],startPoint:.topLeading,endPoint:.bottomTrailing))
                 .overlay(RadialGradient(colors:[.white.opacity(0.48),.clear],center:UnitPoint(x:0.68,y:0.08),startRadius:0,endRadius:146).clipShape(Gem(a:a)))
                 .overlay{LensFlare(a:a)}
+                .overlay(Gem(a:a).stroke(LinearGradient(colors:[.white.opacity(0.85),a.tint.opacity(0.25),.white.opacity(0.54)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:2))
+                .overlay(Gem(a:a).scale(0.955).stroke(.white.opacity(0.16),lineWidth:1))
                 .overlay(Gem(a:a).stroke(a.tint.opacity(0.6),lineWidth:8).blur(radius:8))
             if a == .clean {
                 ZStack {

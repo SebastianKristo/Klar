@@ -4,6 +4,7 @@ struct WindowSetup:NSViewRepresentable {
         let v=NSView()
         DispatchQueue.main.async {
             guard let w=v.window else{return}
+            StatusIcon.current?.register(w)
             w.isOpaque=true;w.backgroundColor = NSColor(calibratedRed:0.04,green:0.02,blue:0.17,alpha:1);w.isMovableByWindowBackground=true
         }
         return v

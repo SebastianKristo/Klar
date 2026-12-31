@@ -29,8 +29,15 @@ pub unsafe extern "C" fn klar_badge(
         let alpha = ((0.89 - d.min(distance(y - 0.075))) / (2. * unit) + 0.5).clamp(0., 1.);
         let rim = (1. - (d - 0.805).abs() * 16.).max(0.);
         let spot = (1. - (x + 0.31) * (x + 0.31) * 1.6 - (y + 0.59) * (y + 0.59) * 5.).max(0.);
-        let light = (0.76 - 0.42 * y + 0.15 * x + 0.24 * d).clamp(0.24, 1.25);
-        let gloss = 0.40 * spot * spot + rim * (0.31 - 0.20 * y);
+        // Bevel highlight, recessed face, soft reflected light along the lower lip.
+        let bevel = (1. - (d - 0.73).abs() * 9.).max(0.);
+        let lip = (1. - (y - 0.70 + x * x * 0.45).abs() * 7.).max(0.) * (1. - x * x);
+        let reflection =
+            (1. - (y + 0.54 - x * 0.18 + x * x * 0.29).abs() * 18.).max(0.) * (1. - x.abs());
+        let light =
+            (0.82 - 0.5 * y + 0.16 * x - 0.23 * d + 0.24 * bevel + 0.44 * lip).clamp(0.24, 1.25);
+        let gloss = (0.47 * spot * spot + rim * (0.42 - 0.22 * y) + 0.30 * reflection + 0.10 * lip)
+            .clamp(0., 1.);
         for c in 0..3 {
             let color = ((rgb >> (c * 8)) & 255) as f32;
             let value = if d > 0.89 {

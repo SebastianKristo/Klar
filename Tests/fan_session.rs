@@ -43,7 +43,7 @@ fn protocol() {
             assert_eq!(result.is_ok(), end == Some(0));
             assert_eq!(device.mode.get(), 0.);
         });
-        for command in [1u8, 17, 33, 2, 1] {
+        for command in [1u8, 17, 33, 2, 3, 3, 1] {
             client.write_all(&[command]).unwrap();
             let mut reply = [0];
             client.read_exact(&mut reply).unwrap();

@@ -170,18 +170,9 @@ struct MainView:View {
         .onChange(of:m.receipt){if m.receipt != nil {FX.play("finish")}}
         .sheet(isPresented:$live){LiveSheet(care:m.memoryCare)}
         .sheet(isPresented:$guide,onDismiss:{seen=true}){Guide()}
-        .task {
-            guard Bundle.main.bundleIdentifier == "no.local.klar" else { return }
-            while !Task.isCancelled {
-                if let r = try? await KlarRelease.latest() {
-                    m.availableVersion = r.newer ? r.version : nil
-                }
-                do { try await Task.sleep(for:.seconds(21600)) } catch { return }
-            }
-        }
         .onAppear{
             let main=showWindow,settings=showSettings
-            StatusIcon.showMain={main(id:"main")}
+            StatusIcon.showMain={StatusIcon.current?.foreground();main(id:"main");NSApp.activate(ignoringOtherApps:true)}
             StatusIcon.updates={main(id:"updates")}
             StatusIcon.settings={settings()}
             if !seen {guide=true};if watch && m.monitor==nil {m.configureWatch(true)}}

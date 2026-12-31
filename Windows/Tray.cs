@@ -137,7 +137,8 @@ public partial class Main {
         DrawCards(percent);
         RefreshActivity();
         if(extraMode==2)RefreshSensors();
-        if(extraMode>=0)UpdateExtra();else if(expanded){ShowConsumers();UpdateConsumers();}
+        if(extraMode>=0)UpdateExtra();else if(expanded)ShowConsumers();
+        UpdateConsumers();
     }
     void OpenMonitor(object sender,RoutedEventArgs e){
         panel?.Close();
@@ -257,6 +258,22 @@ public partial class Main {
             }
             cards[i]=Card(tiles,content,actions[i]);
             cards[i].VerticalContentAlignment=VerticalAlignment.Top;
+            cards[i].MouseEnter+= (sender,_)=>{
+                if(sender is Button card && SystemParameters.ClientAreaAnimation){
+                    card.RenderTransformOrigin=new Point(.5,.5);
+                    var zoom=new ScaleTransform();card.RenderTransform=zoom;
+                    var lift=new DoubleAnimation(1,1.018,TimeSpan.FromMilliseconds(145)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
+                    zoom.BeginAnimation(ScaleTransform.ScaleXProperty,lift);
+                    zoom.BeginAnimation(ScaleTransform.ScaleYProperty,lift);
+                }
+            };
+            cards[i].MouseLeave+=(sender,_)=>{
+                if(sender is Button card && card.RenderTransform is ScaleTransform zoom && !zoom.IsFrozen){
+                    var settle=new DoubleAnimation(1,TimeSpan.FromMilliseconds(140));
+                    zoom.BeginAnimation(ScaleTransform.ScaleXProperty,settle);
+                    zoom.BeginAnimation(ScaleTransform.ScaleYProperty,settle);
+                }
+            };
             if(SystemParameters.ClientAreaAnimation){
                 var shift=new TranslateTransform();
                 cards[i].RenderTransform=shift;
@@ -265,6 +282,7 @@ public partial class Main {
                 shift.BeginAnimation(TranslateTransform.YProperty,rise);
             }
         }
+        box.Children.Add(MakePreview());
         box.Children.Add(graphTitle);
         var graph=new Canvas{Width=312,Height=56,Background=new SolidColorBrush(Color.FromArgb(23,255,255,255))};
         for(int y=2;y<=52;y+=10)graph.Children.Add(new Line{X1=0,X2=312,Y1=y,Y2=y,Stroke=Brushes.White,Opacity=.11});

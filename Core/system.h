@@ -102,3 +102,4 @@ static inline int klar_core_ticks(uint64_t *out,int capacity){
     vm_deallocate(mach_task_self(),(vm_address_t)list,length*sizeof(integer_t));
     return count;
 }
+int32_t klar_fan_probe(uint32_t profile,uint32_t thermal);

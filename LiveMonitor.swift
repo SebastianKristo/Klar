@@ -46,9 +46,10 @@ struct LiveMonitor:View {
                     Button(cpu ? "CPU % ↓":"CPU %"){cpu=true}.foregroundStyle(cpu ? Color.mint:.white.opacity(0.72)).frame(width:62)
                     Color.clear.frame(width:18,height:1)
                 }
-                let rows=data.apps.sorted{cpu ? $0.1>$1.1:$0.2>$1.2}
-                ForEach(Array(rows.prefix(5)),id:\.3){app in
+                let rows=data.leaders(cpu:cpu)
+                ForEach(rows,id:\.3){app in
                     HStack{
+                        if let icon=data.appIcons[app.3]{Image(nsImage:icon).resizable().frame(width:17,height:17)}
                         Text(app.0).lineLimit(1)
                         Spacer()
                         Text(bytes(app.2)).frame(width:84,alignment:.trailing)

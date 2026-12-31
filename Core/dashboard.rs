@@ -118,3 +118,61 @@ fn monotone() {
             .all(|v| *v >= a.min(b) && *v <= a.max(b)));
     }
 }
+
+/// CPU percent for counters expressed in ticks. Negative means no comparable sample.
+#[no_mangle]
+pub extern "C" fn klar_process_cpu(old: u64, new: u64, dt: f64, hz: f64, cores: u32) -> f64 {
+    if new < old || !dt.is_finite() || dt <= 0. || !hz.is_finite() || hz <= 0. || cores == 0 {
+        return -1.;
+    }
+    let value = (new - old) as f64 * 100. / hz / dt / cores as f64;
+    if value.is_finite() {
+        value
+    } else {
+        -1.
+    }
+}
+/// Return the indices of up to five highest valid readings without sorting the full list.
+#[no_mangle]
+pub unsafe extern "C" fn klar_leaders(
+    input: *const f64,
+    n: usize,
+    output: *mut u32,
+    capacity: usize,
+) -> usize {
+    if input.is_null() || output.is_null() || n > 1_000_000 || capacity == 0 {
+        return 0;
+    }
+    let values = core::slice::from_raw_parts(input, n);
+    let best = core::slice::from_raw_parts_mut(output, capacity.min(5));
+    let mut count = 0;
+    for (i, &v) in values.iter().enumerate() {
+        if !v.is_finite() || v < 0. {
+            continue;
+        }
+        let mut slot = count;
+        while slot > 0 && values[best[slot - 1] as usize] < v {
+            if slot < best.len() {
+                best[slot] = best[slot - 1];
+            }
+            slot -= 1;
+        }
+        if slot < best.len() {
+            best[slot] = i as u32;
+            count = (count + 1).min(best.len());
+        }
+    }
+    count
+}
+#[test]
+fn leaders() {
+    let mut result = [0; 5];
+    let values = [1., 100., -1., f64::NAN, 3., 3., 4., 10.];
+    assert_eq!(
+        unsafe { klar_leaders(values.as_ptr(), values.len(), result.as_mut_ptr(), 5) },
+        5
+    );
+    assert_eq!(result, [1, 7, 6, 4, 5]);
+    assert_eq!(klar_process_cpu(1, 201, 1., 100., 4), 50.);
+    assert_eq!(klar_process_cpu(2, 1, 1., 100., 4), -1.);
+}
