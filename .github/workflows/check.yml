@@ -64,5 +64,6 @@ jobs:
           $lib = Get-ChildItem $dir -Recurse -Filter '*clamav.dll' | Select-Object -First 1
           if (!$lib) { throw 'ClamAV library missing' }
           Copy-Item Tests/VirusTime.cs WindowsTests/Program.cs -Force
+          dotnet clean WindowsTests/Check.csproj -c Release
           dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName
           if ($LASTEXITCODE) { throw 'ClamAV test failed' }

@@ -4,6 +4,16 @@
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
 
+## Nytt i 4.2.0
+
+Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status er fortsatt et eget valg. Motoren har ingen nettverksport og avsluttes etter 15 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
+
+Krever lokal ClamAV 1.4 eller 1.5 med oppdatert database. På Mac brukes Homebrew under /opt/homebrew eller /usr/local, med clamscan som reserve. Windows leter etter libclamav.dll eller clamav.dll og mappen database i Program Files\\ClamAV. Windows-pakken inneholder ikke ClamAV eller signaturfiler.
+
+Hurtigbufferen finnes bare i minnet. Filinnhold og sti leses på nytt og kontrolleres med SHA-256. Kun fullførte kontroller uten funn lagres. Endring i databasekatalogen før eller under en skanning utløser omstart av motoren. Grenser omfatter 400 MiB per fil og 1 GiB skannedata per objekt. Lesefeil og rapporterte overskridelser vises som ufullstendige kontroller. Dette er kontroll ved behov, ikke systemdekkende sanntidsovervåking.
+
+Automatisk valg på oppryddingskortene utelater blant annet Spotify, Gradle, Xcode-arkiver og sikkerhetskopier. Gå gjennom forslag før du fjerner filer.
+
 ## Nytt i 4.1.2
 
 Rust velger bildeformater for begge plattformene. Mac kontrollerer appsignaturer mens ClamAV leser Nedlastinger når virussøk er slått på. Se skannetiden under Min aktivitet. Windows sammenligner opptil tre størrelsesgrupper samtidig og viser tiden i resultatlinjen.
