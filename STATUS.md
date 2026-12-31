@@ -1,8 +1,14 @@
-# Klar 4.5.0 for Mac og Windows
+# Klar 4.6.0 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.6.0
+
+- Mac og Windows bruker en felles Rust-kø for å velge inntil 48 filhendelser med tidligst utløpt ventetid. Endringer som fortsatt venter, blir stående i køen.
+- Rust beregner arbeidsmengden ut fra størrelse og filtype. Store arkiver får tidligere plass i skannekøen. Rekkefølgen endrer verken utvalget eller viruskontrollene.
+- Full disktilgang gjelder appen du gir tilgang til. Kontroller «Min aktivitet» etter en oppryddingsskanning, særlig etter oppdateringer av den lokalt signerte Mac-appen.
 
 ## Nytt i 4.5.0
 

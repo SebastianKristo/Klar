@@ -34,6 +34,8 @@ pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
     // SHA-256 cache is scoped to the same worker and database generation.
     if (api.set)(engine, 0, 1024 * 1024 * 1024) != 0
         || (api.set)(engine, 1, 400 * 1024 * 1024) != 0
+        // CL_ENGINE_MAX_SCANTIME in milliseconds (libclamav 1.4 and 1.5).
+        || (api.set)(engine, 31, 180_000) != 0
         || (api.load)(db, engine, &mut signatures, 0x200a) != 0
         || signatures == 0
         || (api.compile)(engine) != 0

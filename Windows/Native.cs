@@ -6,6 +6,23 @@ using System.Collections.Generic;
 
 namespace KlarWin;
 internal static class Native {
+    [DllImport(Core)] static extern nuint klar_due_batch(double[] deadlines,nuint n,double now,[Out] uint[] result,nuint capacity);
+    [DllImport(Core)] static extern ulong klar_scan_cost(byte[] name,nuint length,ulong bytes);
+    internal static uint[] Due(double[] deadlines,long now){
+        if(deadlines.Length==0)return Array.Empty<uint>();
+        var result=new uint[48];
+        int count=(int)klar_due_batch(deadlines,(nuint)deadlines.Length,now,result,48);
+        return result[..count];
+    }
+    internal static ulong ScanCost(FileInfo file){
+        try{
+            if((file.Attributes & FileAttributes.ReparsePoint)!=0)return 0;
+            var length=(ulong)file.Length;
+            if(length<65536)return length;
+            var bytes=System.Text.Encoding.UTF8.GetBytes(file.Name);
+            return klar_scan_cost(bytes,(nuint)bytes.Length,length);
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){return 0;}
+    }
     [DllImport(Core)] internal static extern uint klar_data_copy(byte[] path,nuint length);
     [DllImport(Core)] static extern uint klar_watch_policy(byte[] path,nuint length,uint includeRegular);
     [DllImport(Core)] internal static extern uint klar_av_parallelism(uint cores,uint files);

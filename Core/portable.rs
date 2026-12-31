@@ -29,3 +29,4 @@ mod dashboard;
 mod power;
 mod av;
 mod guard;
+mod schedule;

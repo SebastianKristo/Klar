@@ -229,3 +229,4 @@ mod power;
 mod dashboard;
 mod fan_policy;
 mod guard;
+mod schedule;

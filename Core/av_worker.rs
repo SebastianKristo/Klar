@@ -1,5 +1,6 @@
 mod av;
 mod guard;
+mod schedule;
 use std::collections::{HashMap, HashSet};
 use std::{
     ffi::{c_char, c_void, CStr, CString, OsStr},
@@ -18,6 +19,7 @@ use std::{
 };
 type Ptr = *mut c_void;
 extern "C" {
+    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
     fn dlopen(name: *const c_char, flags: i32) -> Ptr;
     fn dlsym(handle: Ptr, name: *const c_char) -> Ptr;
     fn CC_SHA256_Init(ctx: Ptr) -> i32;
@@ -69,7 +71,7 @@ impl Engine {
         let groups = group_paths(paths);
         let cursor = AtomicUsize::new(0);
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
-        let threads = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(6) as usize;
+        let threads = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(4) as usize;
         let result = std::thread::scope(|scope| {
             let jobs: Vec<_> = (0..threads)
                 .map(|_| {
@@ -77,6 +79,14 @@ impl Engine {
                         let mut buf = vec![0u8; 256 * 1024];
                         let mut stats = (0, 0, 0);
                         while let Some(group) = groups.get(cursor.fetch_add(1, Ordering::Relaxed)) {
+                            // Only the highest-ranked group gets an elevated
+                            // QoS during a directory scan. Restore it for later work.
+                            let first = std::ptr::eq(group, &groups[0]) && groups.len() > 48;
+                            if first {
+                                unsafe {
+                                    pthread_set_qos_class_self_np(0x19, 0);
+                                }
+                            }
                             let mut copies = HashSet::new();
                             for path in group {
                                 let pool = if group.len() > 1 {
@@ -88,6 +98,11 @@ impl Engine {
                                     Ok(-1) => stats.1 += 1,
                                     Ok(0 | 1) => stats.0 += 1,
                                     _ => stats.2 += 1,
+                                }
+                            }
+                            if first {
+                                unsafe {
+                                    pthread_set_qos_class_self_np(0x15, 0);
                                 }
                             }
                         }
@@ -197,7 +212,9 @@ impl Engine {
     }
 }
 fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<Vec<PathBuf>> {
-    paths.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+    paths.sort_by_cached_key(|(size, path)| {
+        std::cmp::Reverse(schedule::cost(path.as_os_str().as_bytes(), *size))
+    });
     let mut keys = HashMap::new();
     let mut groups: Vec<Vec<PathBuf>> = Vec::new();
     for (size, path) in paths.drain(..) {

@@ -10,7 +10,14 @@ import Foundation
         q.push("a",now:1);q.push("a",now:2)
         precondition(q.take(now:3).0.isEmpty && q.take(now:4).0==["a"])
         for i in 0...4096 {q.push(String(i),now:1)}
-        precondition(q.take(now:4).1)
+        var seen=Set<String>()
+        while true {
+            let (batch,overflow)=q.take(now:4)
+            precondition(overflow && batch.count<=48)
+            if batch.isEmpty {break}
+            for path in batch { precondition(seen.insert(path).inserted) }
+        }
+        precondition(seen.count==4096 && !seen.contains("4096"))
         let dir=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         let sub=dir.appendingPathComponent("nested")
         try FileManager.default.createDirectory(at:sub,withIntermediateDirectories:true)

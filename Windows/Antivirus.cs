@@ -95,6 +95,16 @@ internal sealed class VirusEngine {
         void Flush(){
             if(batch.Count==0)return;
             var copies=new System.Collections.Concurrent.ConcurrentDictionary<(string,string),CopyState>();
+            if(!filesOnly && batch.Count>1){
+                var costs=batch.Select(Native.ScanCost).ToArray();
+                if(costs.Any(x=>x>=65536)){
+                    var items=batch.ToArray();
+                    Array.Sort(costs,items);
+                    Array.Reverse(items);
+                    batch.Clear();
+                    batch.AddRange(items);
+                }
+            }
             int next=-1;
             Parallel.For(0,(int)Native.klar_av_parallelism((uint)Environment.ProcessorCount,(uint)batch.Count),worker=>{
                 using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

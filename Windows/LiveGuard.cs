@@ -88,8 +88,10 @@ public partial class Main {
                     (string path,uint flags)[] batch;
                     lock(pending){
                         var now=Environment.TickCount64;
-                        batch=pending.Where(p=>p.Value.due<=now).OrderBy(p=>p.Value.due)
-                            .Take(48).Select(p=>(p.Key,p.Value.flags)).ToArray();
+                        if(pending.Count==0)return Array.Empty<(string path,uint flags)>();
+                        var snapshot=pending.ToArray();
+                        var indices=Native.Due(snapshot.Select(p=>(double)p.Value.due).ToArray(),now);
+                        batch=indices.Select(i=>(snapshot[i].Key,snapshot[i].Value.flags)).ToArray();
                         foreach(var file in batch)pending.Remove(file.path);
                     }
                     return batch.Where(x=>File.Exists(x.path)).ToArray();

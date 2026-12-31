@@ -26,7 +26,12 @@ final class GuardInbox: @unchecked Sendable {
     func overflow(){lock.lock();lost=true;lock.unlock()}
     func take(now:TimeInterval=ProcessInfo.processInfo.systemUptime)->([String],Bool) {
         lock.lock();defer{lock.unlock()}
-        let batch=pending.filter{$0.value<=now}.sorted{$0.value<$1.value}.prefix(48).map(\.key)
+        guard !pending.isEmpty else{return ([],lost)}
+        let snapshot=Array(pending)
+        let deadlines=snapshot.map(\.value)
+        var indices=[UInt32](repeating:0,count:48)
+        let count=klar_due_batch(deadlines,deadlines.count,now,&indices,48)
+        let batch=indices.prefix(count).map{snapshot[Int($0)].key}
         for key in batch {pending.removeValue(forKey:key)}
         return (batch,lost)
     }

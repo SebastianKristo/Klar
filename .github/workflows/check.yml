@@ -24,7 +24,8 @@ jobs:
         run: ./Tests/AVPipe.command
       - name: Check nested file events and queue limits
         run: |
-          swiftc GuardStream.swift Tests/Events.swift -o "$RUNNER_TEMP/events"
+          ./Core/build.command
+          swiftc -import-objc-header Core/scan.h .checks/libklar.a GuardStream.swift Tests/Events.swift -o "$RUNNER_TEMP/events"
           "$RUNNER_TEMP/events"
       - name: Compile and verify app
         run: |
@@ -61,11 +62,11 @@ jobs:
           Pop-Location
           dotnet run -c Release --project WindowsTests/Check.csproj
           if ($LASTEXITCODE) { throw 'new scan' }
-      - name: Load 4.4 antivirus baseline
+      - name: Load 4.5 antivirus baseline
         uses: actions/checkout@v6
         with:
-          ref: b2443605edb47878d573be5d065945d7dcddc08a
-          path: antivirus44
+          ref: a1e9ff6486b04d9e7ee4a6b18a66e5bd4fb8f8b5
+          path: antivirus45
           persist-credentials: false
       - name: Time clean, cached and changed files with isolated ClamAV test signatures
         shell: pwsh
@@ -81,10 +82,10 @@ jobs:
           dotnet clean WindowsTests/Check.csproj -c Release
           $env:CVD_CERTS_DIR = Join-Path $lib.DirectoryName certs
           if (!(Test-Path "$env:CVD_CERTS_DIR/clamav.crt")) { throw 'ClamAV certificate missing' }
-          Copy-Item Windows/klar_core.dll antivirus44/Windows/klar_core.dll
-          Copy-Item Tests/VirusTime.cs antivirus44/WindowsTests/Program.cs -Force
-          Write-Host 'Klar 4.4 antivirus baseline'
-          dotnet run -c Release --project antivirus44/WindowsTests/Check.csproj -- $lib.FullName
+          Copy-Item Windows/klar_core.dll antivirus45/Windows/klar_core.dll
+          Copy-Item Tests/VirusTime.cs antivirus45/WindowsTests/Program.cs -Force
+          Write-Host 'Klar 4.5 antivirus baseline'
+          dotnet run -c Release --project antivirus45/WindowsTests/Check.csproj -- $lib.FullName
           if ($LASTEXITCODE) { throw 'ClamAV baseline failed' }
           Write-Host 'Current antivirus'
           dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName copies
