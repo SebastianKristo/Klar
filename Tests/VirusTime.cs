@@ -29,6 +29,8 @@ try{
     File.SetLastWriteTimeUtc(sample,saved);
     Check("1 skannet • 5999 gjenbrukt • 1 funn");
     Check("1 skannet • 5999 gjenbrukt • 1 funn");
+    var batch=av.Run([sample,Path.Combine(dir,"1.txt")],true);
+    if(!batch.Contains("1 skannet • 1 gjenbrukt • 1 funn")||!batch.Contains(sample))throw new Exception(batch);
     File.AppendAllText(signature,"\n");
     Check("RELOAD");
 }finally{root.Delete(true);}

@@ -1,12 +1,20 @@
-# Klar 4.2.0 for Mac og Windows
+# Klar 4.3.0 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
 
-## Nytt i 4.2.0
+## Nytt i 4.3.0
 
-Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status er fortsatt et eget valg. Motoren har ingen nettverksport og avsluttes etter 15 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
+ClamAV kontrollerer opptil fire filer samtidig. Rust klassifiserer filhendelser på begge plattformer. Det inkluderer skript, installasjonsfiler, arkiver, dokumenter, oppstartsmapper, skjulte retningsskift i navn og doble endelser som bilde.jpg.exe. Mistenkelige navn gir en advarsel, ingen automatisk sletting.
+
+- Mac – slå på nedlastingskontroll og «Utvid filkontrollen til startdisken» i innstillingene. Klar følger tilgjengelige filer under / med FSEvents. Nedlastinger og valgte mapper inkluderer undermapper. Andre steder velges risikofiler og kjørbare filer. Skyfiler og symbolske lenker utelates.
+- Windows – åpne Beskyttelse, les Defender-status og velg kontroll av risikofiler på lokale disker. Klar følger faste stasjoner som var klare da kontrollen startet. Nedlastinger omfatter alle filtyper. Treff varsles via systemfeltet.
+- Begge – krever lokal ClamAV. Valget er av som standard. Klar samler hendelser i minst to sekunder etter skriving mens appen kjører. Ingen blokkering før åpning eller kjøring. Filer kan forsvinne før kontroll, være utilgjengelige eller falle ut ved høy belastning. Kjør manuelt søk ved tapte hendelser. Behold operativsystemets sanntidsvern aktivt.
+
+## Antivirusmotor fra 4.2.0
+
+Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport og avsluttes etter 15 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
 
 Krever lokal ClamAV 1.4 eller 1.5 med oppdatert database. På Mac brukes Homebrew under /opt/homebrew eller /usr/local, med clamscan som reserve. Windows leter etter libclamav.dll eller clamav.dll og mappen database i Program Files\\ClamAV. Windows-pakken inneholder ikke ClamAV eller signaturfiler.
 
@@ -149,7 +157,7 @@ Utvalget beholdes gjennom søk og filtrering i samme resultat. Lukk berørte pro
 
 - Homebrew viser utdaterte casks og formulae og kan oppgradere én etter bekreftelse. macOS-oppdateringer kan listes. App Store åpnes separat. Ingen generell Sparkle-oppdatering.
 - Diskkontroll, oppretting og listing av lokale Time Machine-øyeblikksbilder, Spotlight-status og tømming av DNS-buffer bruker lokale systemverktøy. DNS krever godkjenning i macOS. Skjermvask avsluttes med Esc eller dobbeltklikk.
-- Valgfri ClamAV-integrasjon krever lokalt installert clamscan og en konfigurert, oppdatert database. FreshClam kan startes fra verktøyene. Automatisk skanning, som er av som standard, gjelder nye eller endrede vanlige filer rett i Nedlastinger og ekstra valgte mapper etter to stabile målinger med 15 sekunders intervall mens Klar kjører, også med hovedvinduet lukket. Eksisterende filer ved oppstart utelates. Manuell karantene finnes under Beskyttelse. Dette er ikke systemdekkende sanntidsvern. Signaturkontroll er ingen garanti mot skadevare.
+- Valgfri ClamAV-integrasjon krever lokalt installert clamscan og en konfigurert, oppdatert database. FreshClam kan startes fra verktøyene. Den enkle nedlastingskontrollen, som er av som standard, gjelder nye eller endrede vanlige filer rett i Nedlastinger og ekstra valgte mapper etter to stabile målinger med 15 sekunders intervall mens Klar kjører, også med hovedvinduet lukket. Eksisterende filer ved oppstart utelates. Manuell karantene finnes under Beskyttelse. Dette er ikke systemdekkende sanntidsvern. Signaturkontroll er ingen garanti mot skadevare.
 
 ## Verifisering og forskjeller
 

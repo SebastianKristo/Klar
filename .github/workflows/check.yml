@@ -20,6 +20,10 @@ jobs:
           "$RUNNER_TEMP/daily-tests"
       - name: Check short replies over a persistent antivirus pipe
         run: ./Tests/AVPipe.command
+      - name: Check nested file events and queue limits
+        run: |
+          swiftc GuardStream.swift Tests/Events.swift -o "$RUNNER_TEMP/events"
+          "$RUNNER_TEMP/events"
       - name: Compile and verify app
         run: |
           ./build.command

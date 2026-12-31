@@ -65,7 +65,10 @@ enum Shield {
         monitor?.cancel()
         monitor=nil
         watchStatus=on ? "Starter kontroll …":"Nedlastingskontroll av"
-        if on {monitor=Task{await watchDownloads()}}
+        if on {
+            let broad=UserDefaults.standard.bool(forKey:"watchVolume")
+            monitor=Task {if broad {await watchVolume()} else {await watchDownloads()}}
+        }
     }
 }
 struct StartupOption:View {

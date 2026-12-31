@@ -2,10 +2,13 @@ import SwiftUI
 struct WatchFolders:View {
     @ObservedObject var m:Model
     @AppStorage("watch") var active=false
+    @AppStorage("watchVolume") var broad=false
     @State var folders=UserDefaults.standard.stringArray(forKey:"watchFolders") ?? []
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
-            Text("Nedlastinger er alltid med når kontrollen er på. Bare filer direkte i mappene sjekkes.").font(.caption)
+            Toggle("Utvid filkontrollen til startdisken",isOn:$broad).disabled(!active).onChange(of:broad){if active {m.configureWatch(true)}}
+            Text(broad ? "Sjekker nye og endrede programmer, skript, dokumenter og arkiver etter skriving. Valgte mapper og Nedlastinger inkluderer undermapper. Blokkerer ikke åpning." : "Nedlastinger er alltid med. Bare filer direkte i mappene sjekkes.").font(.caption)
+            if active {Text(m.watchStatus).font(.caption).foregroundStyle(.secondary)}
             ForEach(folders,id:\.self){path in
                 HStack{Text(path).lineLimit(1).truncationMode(.middle);Spacer();Button("Fjern"){folders.removeAll{$0==path};save()}}
             }

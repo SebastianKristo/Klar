@@ -202,3 +202,4 @@ mod fan_session;
 mod power;
 mod dashboard;
 mod fan_policy;
+mod guard;

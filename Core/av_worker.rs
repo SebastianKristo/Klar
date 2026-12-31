@@ -9,6 +9,10 @@ use std::{
     },
     path::{Path, PathBuf},
     ptr,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
 };
 type Ptr = *mut c_void;
 extern "C" {
@@ -46,11 +50,53 @@ fn db_stamp(dir: &Path) -> io::Result<Vec<(PathBuf, [u64; 5])>> {
 struct Engine {
     engine: Ptr,
     scan: unsafe extern "C" fn(i32, *const c_char, *mut *const c_char, Ptr, Ptr, *mut u32) -> i32,
-    table: Vec<u8>,
-    buffer: Vec<u8>,
+    table: Mutex<Vec<u8>>,
 }
+// The libclamav engine is compiled once, immutable while scanning, and
+// never freed until process exit. Each scan has its own fd and options.
+unsafe impl Sync for Engine {}
 impl Engine {
-    fn file(&mut self, path: &Path) -> io::Result<i32> {
+    fn cache(&self, key: &[u8; 32], status: i32) -> bool {
+        let mut t = self.table.lock().unwrap();
+        unsafe { av::klar_av_cache(t.as_mut_ptr(), key.as_ptr(), status) == 1 }
+    }
+    fn batch(&self, paths: &mut Vec<(u64, PathBuf)>) -> (usize, usize, usize) {
+        if paths.is_empty() {
+            return (0, 0, 0);
+        }
+        paths.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+        let cursor = AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism()
+            .map_or(2, usize::from)
+            .min(4)
+            .min(paths.len());
+        let result = std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut buf = vec![0u8; 256 * 1024];
+                        let mut stats = (0, 0, 0);
+                        while let Some((_, path)) =
+                            paths.get(cursor.fetch_add(1, Ordering::Relaxed))
+                        {
+                            match self.file(path, &mut buf) {
+                                Ok(-1) => stats.1 += 1,
+                                Ok(0 | 1) => stats.0 += 1,
+                                _ => stats.2 += 1,
+                            }
+                        }
+                        stats
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().unwrap())
+                .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
+        });
+        paths.clear();
+        result
+    }
+    fn file(&self, path: &Path, buffer: &mut [u8]) -> io::Result<i32> {
         use std::os::fd::AsRawFd;
         let mut f = fs::OpenOptions::new()
             .read(true)
@@ -75,11 +121,11 @@ impl Engine {
                 return Ok(3);
             }
             loop {
-                let n = f.read(&mut self.buffer)?;
+                let n = f.read(buffer)?;
                 if n == 0 {
                     break;
                 }
-                if CC_SHA256_Update(c, self.buffer.as_ptr(), n as u32) != 1 {
+                if CC_SHA256_Update(c, buffer.as_ptr(), n as u32) != 1 {
                     return Ok(3);
                 }
             }
@@ -94,8 +140,7 @@ impl Engine {
         if !stable(&f)? {
             return Ok(3);
         }
-        let cache = self.table.as_mut_ptr();
-        if unsafe { av::klar_av_cache(cache, key.as_ptr(), -1) } == 1 {
+        if self.cache(&key, -1) {
             return Ok(-1);
         }
         let mut virus = ptr::null();
@@ -122,7 +167,7 @@ impl Engine {
         } else if status != 0 {
             return Ok(3);
         }
-        unsafe { av::klar_av_cache(cache, key.as_ptr(), status) };
+        self.cache(&key, status);
         Ok(status)
     }
 }
@@ -135,7 +180,7 @@ fn main() -> io::Result<()> {
     let lib = CString::new(format!("{base}/lib/libclamav.12.dylib"))?;
     let db = PathBuf::from(format!("{base}/var/lib/clamav"));
     let generation = db_stamp(&db)?;
-    let mut engine = unsafe {
+    let engine = unsafe {
         let handle = dlopen(lib.as_ptr(), 2);
         if handle.is_null() {
             return Ok(());
@@ -165,8 +210,7 @@ fn main() -> io::Result<()> {
         Engine {
             engine,
             scan: std::mem::transmute(sym("cl_scandesc")),
-            table: vec![0; av::SLOTS * 33],
-            buffer: vec![0; 256 * 1024],
+            table: Mutex::new(vec![0; av::SLOTS * 33]),
         }
     };
     for line in io::stdin().lock().lines() {
@@ -185,6 +229,7 @@ fn main() -> io::Result<()> {
             stack.push(PathBuf::from(OsStr::from_bytes(&raw)));
         }
         let (mut count, mut hits, mut errors) = (0, 0, 0);
+        let mut pending = Vec::new();
         while let Some(p) = stack.pop() {
             let Ok(m) = fs::symlink_metadata(&p) else {
                 errors += 1;
@@ -205,15 +250,25 @@ fn main() -> io::Result<()> {
                     }
                 }
             } else if m.is_file() {
-                match engine.file(&p) {
-                    Ok(-1) => hits += 1,
-                    Ok(0 | 1) => count += 1,
-                    _ => errors += 1,
+                pending.push((m.len(), p));
+                if pending.len() == 8192 {
+                    let (n, h, e) = engine.batch(&mut pending);
+                    count += n;
+                    hits += h;
+                    errors += e;
                 }
             } else {
                 errors += 1
             }
         }
+        if generation != db_stamp(&db)? {
+            println!("RELOAD");
+            break;
+        }
+        let (n, h, e) = engine.batch(&mut pending);
+        count += n;
+        hits += h;
+        errors += e;
         if generation != db_stamp(&db)? {
             println!("RELOAD");
             break;

@@ -51,39 +51,52 @@ internal sealed class VirusEngine {
         sha.AppendData(SHA256.HashData(input));
         var key=sha.GetHashAndReset();
         var cache=Marshal.UnsafeAddrOfPinnedArrayElement(table,0);
-        if(klar_av_cache(cache,key,-1)==1)return -1;
+        lock(table){if(klar_av_cache(cache,key,-1)==1)return -1;}
         int code=klar_av_file(api,engine,f.FullName,out var label);
         if(code==1){
             string name=Marshal.PtrToStringUTF8(label)??"";
             if(name.Length==0 || name.StartsWith("Heuristics.Limits.Exceeded",StringComparison.Ordinal))return 2;
-            threats.Add(f.FullName+" • "+name);
+            lock(threats)threats.Add(f.FullName+" • "+name);
         }
-        if(code==0)klar_av_cache(cache,key,0);
+        if(code==0)lock(table)klar_av_cache(cache,key,0);
         GC.KeepAlive(table);
         return code==1?1:code==0?0:2;
     }
-    internal string Run(string root){
+    internal string Run(string root)=>Run([root],false);
+    internal string Run(string[] paths,bool filesOnly){
         if(Stamp()!=generation)return "RELOAD";
         var threats=new List<string>();
         var stack=new Stack<DirectoryInfo>();
-        stack.Push(new DirectoryInfo(root));
+        if(!filesOnly)foreach(var root in paths)stack.Push(new DirectoryInfo(root));
         int scanned=0,cached=0,skipped=0;
+        var batch=new List<FileInfo>();
+        void Flush(){
+            if(batch.Count==0)return;
+            Parallel.ForEach(batch,new ParallelOptions{MaxDegreeOfParallelism=Math.Min(4,Environment.ProcessorCount)},item=>{
+                try{
+                    if(!Scan.Safe(item)){Interlocked.Increment(ref skipped);return;}
+                    switch(Check(item,threats)){
+                        case -1:Interlocked.Increment(ref cached);break;
+                        case 0:case 1:Interlocked.Increment(ref scanned);break;
+                        default:Interlocked.Increment(ref skipped);break;
+                    }
+                }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Interlocked.Increment(ref skipped);}
+            });
+            batch.Clear();
+        }
+        if(filesOnly)foreach(var path in paths)batch.Add(new FileInfo(path));
         while(stack.TryPop(out var dir)){
             try{
                 if(!Scan.Safe(dir)){skipped++;continue;}
                 foreach(var item in dir.EnumerateFileSystemInfos()){
-                    try{
-                        if(!Scan.Safe(item)){skipped++;continue;}
-                        if(item is DirectoryInfo d){stack.Push(d);continue;}
-                        switch(Check((FileInfo)item,threats)){
-                            case -1:cached++;break;
-                            case 0:case 1:scanned++;break;
-                            default:skipped++;break;
-                        }
-                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
+                    if(item is DirectoryInfo d){stack.Push(d);continue;}
+                    batch.Add((FileInfo)item);
+                    if(batch.Count==2048)Flush();
                 }
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
         }
+        Flush();
+        threats.Sort(StringComparer.Ordinal);
         if(Stamp()!=generation)return "RELOAD";
         return $"ClamAV • {scanned} skannet • {cached} gjenbrukt • {threats.Count} funn\n{skipped} hoppet over"+(skipped>0?" • ufullstendig kontroll":"")+"\n"+string.Join("\n",threats);
     }
@@ -101,7 +114,9 @@ internal static class Antivirus {
             if(dll==null||!Directory.Exists(db))throw new IOException("Installer ClamAV i Program Files og oppdater database-mappen med FreshClam.");
             var av=new VirusEngine(dll,db);
             while(Console.ReadLine() is string line){
-                var result=av.Run(JsonSerializer.Deserialize<string>(line)??throw new IOException());
+                var result=line.StartsWith("[",StringComparison.Ordinal)
+                    ?av.Run(JsonSerializer.Deserialize<string[]>(line)??throw new IOException(),true)
+                    :av.Run(JsonSerializer.Deserialize<string>(line)??throw new IOException());
                 Console.WriteLine(JsonSerializer.Serialize(result));
                 if(result=="RELOAD")return;
             }
@@ -111,7 +126,9 @@ internal static class Antivirus {
         try{if(worker is {HasExited:false})worker.Kill();}catch(InvalidOperationException){}
         worker?.Dispose();worker=null;
     }
-    internal static async Task<string> Run(string folder,CancellationToken token){
+    internal static Task<string> Run(string folder,CancellationToken token)=>Request(JsonSerializer.Serialize(folder),token);
+    internal static Task<string> RunFiles(string[] files,CancellationToken token)=>Request(JsonSerializer.Serialize(files),token);
+    static async Task<string> Request(string request,CancellationToken token){
         await gate.WaitAsync(token);
         try{
             idle.Change(Timeout.Infinite,Timeout.Infinite);
@@ -124,7 +141,7 @@ internal static class Antivirus {
                     config.Environment["CVD_CERTS_DIR"]=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV","certs");
                     worker=Process.Start(config)??throw new IOException();
                 }
-                await worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(folder));
+                await worker.StandardInput.WriteLineAsync(request);
                 var line=await worker.StandardOutput.ReadLineAsync(token);
                 if(line==null)throw new IOException("ClamAV avsluttet uten resultat.");
                 var response=JsonSerializer.Deserialize<string>(line)??throw new IOException();

@@ -1,4 +1,4 @@
-Klar 4.2.0 for 64-biters Windows • testversjon
+Klar 4.3.0 for 64-biters Windows • testversjon
 
 Pakk ut hele ZIP-filen. Behold Klar.exe og klar_core.dll i samme mappe. Start Klar.exe. .NET følger med. Appen er usignert.
 

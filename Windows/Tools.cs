@@ -15,7 +15,7 @@ public partial class Main {
     void ToolsWindow(bool protection){
         string title=protection?"Beskyttelse":"Programoppdateringer";
         var stack=new StackPanel{Margin=new Thickness(22)};
-        var window=new Window{Owner=this,Title=title,Width=680,Height=495,ShowInTaskbar=false,
+        var window=new Window{Owner=this,Title=title,Width=680,Height=protection?565:495,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
             Background=new LinearGradientBrush(protection?Color.FromRgb(123,14,79):Color.FromRgb(22,78,158),
                 Color.FromRgb(21,9,56),55),Foreground=Brushes.White,Content=stack};
@@ -43,14 +43,24 @@ public partial class Main {
         window.Closed+=(_,_)=>lifetime.Cancel();
         var query=Add(protection?"Les status":"Søk med WinGet",()=>{});
         query.Click+=async (_,_)=>{
-            query.IsEnabled=false;
+            query.IsEnabled=actions.IsEnabled=false;
             output.Text=protection?"Leser status …":"Ser etter oppdateringer …";
             try{output.Text=await ReadTools(protection,lifetime.Token);}
             catch(OperationCanceledException){output.Text="Tidsavbrudd. Prøv igjen.";}
             catch(Exception ex){output.Text=ex.Message;}
-            finally{query.IsEnabled=true;}
+            finally{query.IsEnabled=actions.IsEnabled=true;}
         };
         if(protection){
+            var toggle=new CheckBox{Content="Kontroller risikofiler på lokale disker etter lagring mens Klar kjører (ClamAV)",
+                Foreground=Brushes.White,IsChecked=File.Exists(GuardPath),Margin=new Thickness(4,10,0,4)};
+            var status=new TextBlock{Text=guardStatus,TextWrapping=TextWrapping.Wrap};
+            toggle.Click+=(_,_)=>{SetGuard(toggle.IsChecked==true);status.Text=guardStatus;};
+            stack.Children.Add(toggle);stack.Children.Add(status);
+            var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+            refresh.Tick+=(_,_)=>status.Text=guardStatus;
+            refresh.Start();
+            window.Closed+=(_,_)=>refresh.Stop();
+            window.Loaded+=(_,_)=>query.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var scan=Add("ClamAV • Nedlastinger",()=>{});
             scan.Click+=async (_,_)=>{
                 scan.IsEnabled=query.IsEnabled=false;

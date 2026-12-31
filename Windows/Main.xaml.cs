@@ -56,9 +56,9 @@ public partial class Main:Window {
         timer.Tick+=(_,_)=>{Disk.Text=Drive();if(panel!=null)ReadPanel();};
         Disk.Text=Drive();
         IsVisibleChanged+=(_,_)=>RefreshTimer();
-        Closing+=(_,e)=>{if(moving){e.Cancel=true;return;}job?.Cancel();panel?.Close();timer.Stop();tray.Visible=false;tray.Dispose();};
+        Closing+=(_,e)=>{if(moving){e.Cancel=true;return;}guardJob?.Cancel();job?.Cancel();panel?.Close();timer.Stop();tray.Visible=false;tray.Dispose();};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
-        Loaded+=(_,_)=>{_ = WatchReleases();Fade(Intro);Polish();if(!File.Exists(welcomePath))Welcome(this,new RoutedEventArgs());};
+        Loaded+=(_,_)=>{if(File.Exists(GuardPath))SetGuard(true);_ = WatchReleases();Fade(Intro);Polish();if(!File.Exists(welcomePath))Welcome(this,new RoutedEventArgs());};
     }
     void RefreshTimer(){if(IsVisible||panel!=null)timer.Start();else timer.Stop();}
     static void Fade(UIElement el){

@@ -247,7 +247,21 @@ final class Scanner {
             else {seen[h]=u}
         }
     }
+    private final class SignatureResults: @unchecked Sendable {
+        private let lock=NSLock()
+        private var entries=[Entry]()
+        func append(_ e:Entry) {lock.lock();defer{lock.unlock()};entries.append(e)}
+        func sorted()->[Entry]{entries.sorted{$0.url.path<$1.url.path}}
+    }
+    private static func signature(_ u:URL)->Entry {
+        var code:SecStaticCode?
+        let flags=SecCSFlags(rawValue:0)
+        var status=SecStaticCodeCreateWithPath(u as CFURL,flags,&code)
+        if let code {status=SecStaticCodeCheckValidity(code,flags,nil)}
+        return Entry(u,status==0 ? "Gyldig signatur":"Må undersøkes",0,status==0 ? "Signatur kontrollert":(SecCopyErrorMessageString(status,nil) as String? ?? "Feil \(status)"))
+    }
     func apps(_ mode:Area) {
+        var signatures=[URL]()
         for dir in [URL(fileURLWithPath:"/Applications"),home.appendingPathComponent("Applications")] {
             for u in list(dir) where u.pathExtension=="app" {
                 if Task.isCancelled{return}
@@ -267,13 +281,18 @@ final class Scanner {
                     }
                 } else {
                     requests(u,b)
-                    var code:SecStaticCode?
-                    let flags=SecCSFlags(rawValue:0)
-                    var status=SecStaticCodeCreateWithPath(u as CFURL,flags,&code)
-                    if let code {status=SecStaticCodeCheckValidity(code,flags,nil)}
-                    rows.append(Entry(u,status==0 ? "Gyldig signatur":"Må undersøkes",0,status==0 ? "Signatur kontrollert":(SecCopyErrorMessageString(status,nil) as String? ?? "Feil \(status)")))
+                    signatures.append(u)
                 }
             }
+        }
+        for start in stride(from:0,to:signatures.count,by:4) {
+            if Task.isCancelled{return}
+            let batch=Array(signatures.dropFirst(start).prefix(4))
+            let result=SignatureResults()
+            DispatchQueue.concurrentPerform(iterations:batch.count){ i in
+                result.append(Self.signature(batch[i]))
+            }
+            rows+=result.sorted()
         }
     }
     func run(_ mode:Area,_ root:URL,_ limit:Int64,_ days:Int,_ progress:@escaping @Sendable (Area,[Entry])->Void) {
