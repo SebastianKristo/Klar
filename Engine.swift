@@ -297,22 +297,34 @@ final class Scanner {
     }
     func run(_ mode:Area,_ root:URL,_ limit:Int64,_ days:Int,_ progress:@escaping @Sendable (Area,[Entry])->Void) {
         let combined=mode == .smart && plan.isSuperset(of:[.apps,.files])
+        func clean() {
+            extraCaches()
+            if mode == .clean {universalApps()}
+            for (path,g,edit) in [("Library/Caches","Hurtigbuffer",true),("Library/Logs","Logger",true),("Library/Developer/Xcode/DerivedData","Utviklerbuffer",true),(".Trash","Papirkurv",false),("Library/Containers/com.apple.mail/Data/Library/Mail Downloads","E-postvedlegg",true),("Library/Application Support/MobileSync/Backup","iOS-kopier",false)] {
+                add(home.appendingPathComponent(path),g,edit)
+            }
+        }
+        let overlap=mode == .smart && check && plan.isSuperset(of:[.clean,.guarding])
+        func inspect(){
+            let result=Shield.inspect(home.appendingPathComponent("Downloads"),duringScan:{
+                if overlap {
+                    clean()
+                    progress(.guarding,self.rows)
+                }
+                if !Task.isCancelled {self.apps(.guarding)}
+            }){self.update?($0)}
+            antivirus=result.0
+            rows+=result.1
+        }
         for a in (mode == .smart ? parts.filter{plan.contains($0)} : [mode]) {
             if Task.isCancelled{return}
+            if overlap && a == .guarding {continue}
             if combined && a == .files {continue}
             progress(a,rows)
             switch a {
-            case .clean:
-                extraCaches()
-                if mode == .clean {universalApps()}
-                for (path,g,edit) in [("Library/Caches","Hurtigbuffer",true),("Library/Logs","Logger",true),("Library/Developer/Xcode/DerivedData","Utviklerbuffer",true),(".Trash","Papirkurv",false),("Library/Containers/com.apple.mail/Data/Library/Mail Downloads","E-postvedlegg",true),("Library/Application Support/MobileSync/Backup","iOS-kopier",false)] {
-                    add(home.appendingPathComponent(path),g,edit)
-                }
+            case .clean:if overlap {inspect()} else {clean()}
             case .guarding:
-                if check && !Task.isCancelled {
-                    let result=Shield.inspect(home.appendingPathComponent("Downloads"),duringScan:{ self.apps(a) }){self.update?($0)}
-                    antivirus=result.0;rows+=result.1
-                } else { apps(a) }
+                if check && !Task.isCancelled {inspect()} else {apps(a)}
             case .speed:
                 inspectAgents()
                 for dir in ["/Library/LaunchAgents","/Library/LaunchDaemons"] {add(URL(fileURLWithPath:dir),"Bakgrunnstjenester")}

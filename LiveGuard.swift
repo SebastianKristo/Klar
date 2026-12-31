@@ -1,15 +1,22 @@
-import Foundation
+import AppKit
 
 @MainActor extension Model {
     func watchVolume() async {
+        guard Shield.available else {watchStatus="Filkontroll av • ClamAV mangler";return}
         guard let guardStream=LiveGuard(["/"]) else{watchStatus="Kunne ikke starte filkontroll";return}
         defer{withExtendedLifetime(guardStream){}}
         var total=0,missed=0
         var warning=""
+        var reportedLoss=false
         let roots=([home.appendingPathComponent("Downloads").path]+(UserDefaults.standard.stringArray(forKey:"watchFolders") ?? [])).map{$0+"/"}
         while !Task.isCancelled {
             let (batch,lost)=guardStream.inbox.take()
-            if lost {warning="Hendelser tapt. Kjør manuelt søk."}
+            if lost && !reportedLoss {
+                reportedLoss=true
+                warning="Hendelser tapt. Kjør manuelt søk."
+                log(warning)
+                if message.isEmpty {message=warning}
+            }
             if !batch.isEmpty {
                 let result=await Task.detached(priority:.utility){()->(ResidentAV.Result?,Int,[String]) in
                     var urls=[URL](), suspicious=[String]()
@@ -32,6 +39,7 @@ import Foundation
                     if !report.findings.isEmpty || !result.2.isEmpty {
                         warning = !report.findings.isEmpty ? "Mulig skadevare" : "Sjekk filnavn"
                         message=warning+"\n"+String((report.local.output+"\n"+result.2.joined(separator:"\n")).prefix(800))
+                        NSApp.requestUserAttention(.informationalRequest)
                         log(warning+" • "+report.summary)
                     }
                     record(report.summary)
