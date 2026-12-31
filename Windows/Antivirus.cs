@@ -181,6 +181,18 @@ internal sealed class Antivirus {
         await gate.WaitAsync(token);
         try{
             idle.Change(Timeout.Infinite,Timeout.Infinite);
+            // Transfer an idle background process only. The same worker still
+            // verifies database generation and content hashes on every request.
+            if(ReferenceEquals(this,foreground)&&(worker==null||worker.HasExited)&&background.gate.Wait(0)){
+                try{
+                    if(background.worker is {HasExited:false} warm){
+                        Stop();
+                        background.idle.Change(Timeout.Infinite,Timeout.Infinite);
+                        worker=warm;
+                        background.worker=null;
+                    }
+                }finally{background.gate.Release();}
+            }
             for(int attempt=0;attempt<2;attempt++){
                 if(worker==null||worker.HasExited){
                     Stop();

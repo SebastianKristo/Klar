@@ -35,6 +35,21 @@ final class ResidentAV: @unchecked Sendable {
     private func start() throws {
         if worker?.isRunning == true { return }
         stop()
+        // Borrow only an idle live engine. Transfer its pipes as a unit;
+        // the next event can immediately launch a separate worker.
+        if self === Self.shared {
+            let donor=Self.live
+            if donor.lock.try() {
+                defer {donor.lock.unlock()}
+                if donor.worker?.isRunning==true,let reader=donor.output,let writer=donor.input {
+                    donor.idle?.cancel()
+                    donor.generation+=1
+                    worker=donor.worker;input=writer;output=reader
+                    donor.worker=nil;donor.input=nil;donor.output=nil
+                    return
+                }
+            }
+        }
         guard let tool=Utility.binary("clamscan"), let exe=Bundle.main.executableURL else {return}
         let base=URL(fileURLWithPath:tool).deletingLastPathComponent().deletingLastPathComponent().path
         let p=Process(), toWorker=Pipe(), fromWorker=Pipe()

@@ -57,15 +57,20 @@ public partial class Main {
         bool external=File.Exists(ExternalPath);
         var watchers=new Dictionary<string,FileSystemWatcher>(StringComparer.OrdinalIgnoreCase);
         var broken=new System.Collections.Concurrent.ConcurrentQueue<FileSystemWatcher>();
-        var pending=new Dictionary<string,(long due,uint flags)>(StringComparer.OrdinalIgnoreCase);
+        var pending=new Dictionary<string,(long due,uint flags,ulong first)>(StringComparer.OrdinalIgnoreCase);
         string downloads=Downloads().TrimEnd('\\')+"\\";
         int lost=0;
-        void Queue(object sender,FileSystemEventArgs e){
-            var flags=Native.GuardFlags(e.FullPath,all||e.FullPath.StartsWith(downloads,StringComparison.OrdinalIgnoreCase));
+        void Queue(object sender,FileSystemEventArgs e)=>Add(e.FullPath,e.ChangeType is WatcherChangeTypes.Created or WatcherChangeTypes.Renamed);
+        void Add(string path,bool arrival){
+            var flags=Native.GuardFlags(path,all||path.StartsWith(downloads,StringComparison.OrdinalIgnoreCase));
+            if(flags==0 && arrival)flags=Native.GuardFlags(path,false,true);
             if(flags==0)return;
             lock(pending){
-                if(pending.Count>=4096&&!pending.ContainsKey(e.FullPath)){Interlocked.Exchange(ref lost,1);return;}
-                pending[e.FullPath]=(Environment.TickCount64+Native.klar_guard_delay(flags),flags);
+                var now=(ulong)Environment.TickCount64;
+                bool existing=pending.TryGetValue(path,out var old);
+                if(pending.Count>=4096&&!existing){Interlocked.Exchange(ref lost,1);return;}
+                ulong first=existing?old.first:now;
+                pending[path]=((long)Native.klar_guard_deadline(first,now,Native.klar_guard_delay(flags)),flags,first);
             }
         }
         try{
@@ -97,7 +102,7 @@ public partial class Main {
                     FileSystemWatcher? w=null;
                     try{
                         w=new FileSystemWatcher(root){IncludeSubdirectories=true,InternalBufferSize=65536,
-                            NotifyFilter=NotifyFilters.FileName|NotifyFilters.LastWrite|NotifyFilters.Size};
+                            NotifyFilter=NotifyFilters.DirectoryName|NotifyFilters.FileName|NotifyFilters.LastWrite|NotifyFilters.Size};
                         w.Created+=Queue;w.Changed+=Queue;w.Renamed+=Queue;
                         w.Error+=(sender,_)=>{Interlocked.Exchange(ref lost,1);broken.Enqueue((FileSystemWatcher)sender!);};
                         w.EnableRaisingEvents=true;
@@ -110,7 +115,23 @@ public partial class Main {
                 refresh=Environment.TickCount64+(failures==0?3000L:Native.klar_guard_poll(0,failures));
             }
             Refresh();
-            var last=await Antivirus.RunFiles([],token);
+            async Task<string> Inspect(string[] paths){
+                uint retries=0;
+                while(true){
+                    token.ThrowIfCancellationRequested();
+                    try {
+                        var reply=await Antivirus.RunFiles(paths,token);
+                        if(reply.StartsWith("ClamAV • ",StringComparison.Ordinal))return reply;
+                        throw new IOException(reply);
+                    }catch(Exception ex)when(ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException){
+                        token.ThrowIfCancellationRequested();
+                        guardStatus="ClamAV utilgjengelig. Prøver på nytt. "+ex.Message;
+                        if(retries==0)tray.ShowBalloonTip(5000,"Klar",guardStatus,Forms.ToolTipIcon.Warning);
+                        await Task.Delay((int)Native.klar_guard_poll(0,++retries),token);
+                    }
+                }
+            }
+            var last=await Inspect([]);
             bool alerted=false;
             bool incomplete=false;
             while(!token.IsCancellationRequested){
@@ -134,9 +155,18 @@ public partial class Main {
                         foreach(var file in batch)pending.Remove(file.path);
                     }
                     return batch.Where(x=>{
-                        try{return (File.GetAttributes(x.path)&FileAttributes.Directory)==0;}
+                        try{
+                            if((File.GetAttributes(x.path)&FileAttributes.Directory)==0)return x.flags!=32;
+                            var dir=new DirectoryInfo(x.path);
+                            if(!Scan.Safe(dir))return false;
+                            foreach(var child in dir.EnumerateFileSystemInfos()){
+                                token.ThrowIfCancellationRequested();
+                                Add(child.FullName,child is DirectoryInfo);
+                            }
+                            return false;
+                        }
                         catch(Exception ex)when(ex is FileNotFoundException or DirectoryNotFoundException){return false;}
-                        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return true;}
+                        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){Interlocked.Exchange(ref lost,1);return false;}
                     }).ToArray();
                 },token);
                 token.ThrowIfCancellationRequested();
@@ -144,7 +174,7 @@ public partial class Main {
                 if(files.Length==0)continue;
                 var suspect=files.FirstOrDefault(x=>(x.flags&8)!=0).path;
                 if(suspect!=null)tray.ShowBalloonTip(5000,"Klar • Sjekk filnavn",suspect,Forms.ToolTipIcon.Warning);
-                last=await Antivirus.RunFiles(files.Select(x=>x.path).ToArray(),token);
+                last=await Inspect(files.Select(x=>x.path).ToArray());
                 token.ThrowIfCancellationRequested();
                 var lines=last.Split('\n',3);
                 if(!incomplete && lines.Length>1 && lines[1].Contains("ufullstendig kontroll")){

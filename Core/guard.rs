@@ -286,8 +286,45 @@ pub extern "C" fn klar_guard_poll(batch: u32, failures: u32) -> u32 {
 }
 #[test]
 fn bounded_watcher_backoff() {
-    assert_eq!(klar_guard_poll(48,0),10);
-    assert_eq!(klar_guard_poll(0,0),350);
-    assert_eq!(klar_guard_poll(1,1),1000);
-    assert_eq!(klar_guard_poll(48,u32::MAX),30_000);
+    assert_eq!(klar_guard_poll(48, 0), 10);
+    assert_eq!(klar_guard_poll(0, 0), 350);
+    assert_eq!(klar_guard_poll(1, 1), 1000);
+    assert_eq!(klar_guard_poll(48, u32::MAX), 30_000);
+}
+
+// A directory arrival is not equivalent to individual file events. Expand
+// one level at a time, using the same path exclusions as ordinary writes.
+#[no_mangle]
+pub unsafe extern "C" fn klar_guard_entry(
+    path: *const u8,
+    len: usize,
+    regular: u32,
+    directory: u32,
+) -> u32 {
+    let policy = klar_watch_policy(path, len, regular | directory);
+    if directory != 0 && policy != 0 {
+        32
+    } else {
+        policy
+    }
+}
+
+// Repeated writes may postpone a scan for at most 10s. A stable file is
+// still required by the scanner. Later writes queue a fresh check.
+#[no_mangle]
+pub extern "C" fn klar_guard_deadline(first: u64, now: u64, delay: u32) -> u64 {
+    now.saturating_add(delay as u64)
+        .min(first.saturating_add(10_000))
+}
+#[test]
+fn directory_scope_and_deadline() {
+    let entry = |p: &[u8], d| unsafe { klar_guard_entry(p.as_ptr(), p.len(), 0, d) };
+    assert_eq!(entry(b"/tmp/photos", 1), 32);
+    assert_eq!(entry(b"/tmp/photos", 0), 0);
+    assert_eq!(entry(b"/tmp/.Trash/sub", 1), 0);
+    assert_eq!(entry(br"C:\$Recycle.Bin\sub", 1), 0);
+    assert_eq!(entry(b"report.pdf.exe", 0), 9);
+    assert_eq!(klar_guard_deadline(100, 101, 350), 451);
+    assert_eq!(klar_guard_deadline(100, 10000, 2000), 10100);
+    assert_eq!(klar_guard_deadline(u64::MAX, u64::MAX, 100), u64::MAX);
 }

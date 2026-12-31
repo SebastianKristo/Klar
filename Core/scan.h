@@ -71,3 +71,5 @@ int64_t klar_size_report(const char *, int64_t *, bool (*)(void), void *, void (
 uint32_t klar_watch_policy(const uint8_t *,size_t,uint32_t);
 size_t klar_due_batch(const double *, size_t, double, uint32_t *, size_t);
 uint32_t klar_guard_poll(uint32_t batch, uint32_t failures);
+uint32_t klar_guard_entry(const uint8_t *, size_t, uint32_t, uint32_t);
+uint64_t klar_guard_deadline(uint64_t first, uint64_t now, uint32_t delay);

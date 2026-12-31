@@ -62,11 +62,11 @@ jobs:
           Pop-Location
           dotnet run -c Release --project WindowsTests/Check.csproj
           if ($LASTEXITCODE) { throw 'new scan' }
-      - name: Load 4.5 antivirus baseline
+      - name: Load 4.7 antivirus baseline
         uses: actions/checkout@v6
         with:
-          ref: a1e9ff6486b04d9e7ee4a6b18a66e5bd4fb8f8b5
-          path: antivirus45
+          ref: a451acc24b3d8cc34eefe92792d0c09f53a166b3
+          path: antivirus47
           persist-credentials: false
       - name: Time clean, cached and changed files with isolated ClamAV test signatures
         shell: pwsh
@@ -82,10 +82,13 @@ jobs:
           dotnet clean WindowsTests/Check.csproj -c Release
           $env:CVD_CERTS_DIR = Join-Path $lib.DirectoryName certs
           if (!(Test-Path "$env:CVD_CERTS_DIR/clamav.crt")) { throw 'ClamAV certificate missing' }
-          Copy-Item Windows/klar_core.dll antivirus45/Windows/klar_core.dll
-          Copy-Item Tests/VirusTime.cs antivirus45/WindowsTests/Program.cs -Force
-          Write-Host 'Klar 4.5 antivirus baseline'
-          dotnet run -c Release --project antivirus45/WindowsTests/Check.csproj -- $lib.FullName
+          Push-Location antivirus47
+          rustc --edition 2021 Core/portable.rs --crate-type cdylib -C lto -C opt-level=3 -C panic=abort -C linker=rust-lld -C link-arg=/NOENTRY -C link-arg=/NODEFAULTLIB -o Windows/klar_core.dll
+          if ($LASTEXITCODE) { throw 'baseline antivirus build' }
+          Pop-Location
+          Copy-Item Tests/VirusTime.cs antivirus47/WindowsTests/Program.cs -Force
+          Write-Host 'Klar 4.7 antivirus baseline'
+          dotnet run -c Release --project antivirus47/WindowsTests/Check.csproj -- $lib.FullName
           if ($LASTEXITCODE) { throw 'ClamAV baseline failed' }
           Write-Host 'Current antivirus'
           dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName copies

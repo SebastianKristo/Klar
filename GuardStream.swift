@@ -12,16 +12,20 @@ final class GuardInbox: @unchecked Sendable {
     func drain()->([String],Bool){
         lock.lock();defer{lock.unlock()}
         let result=(Array(pending.keys),lost)
-        pending.removeAll()
+        pending.removeAll();first.removeAll()
         lost=false
         return result
     }
     private var pending=[String:TimeInterval]()
+    private var first=[String:UInt64]()
     private var lost=false
     func push(_ path:String, now:TimeInterval=ProcessInfo.processInfo.systemUptime) {
         lock.lock();defer{lock.unlock()}
         if pending.count>=4096 && pending[path]==nil {lost=true;return}
-        pending[path]=now+delay(path)
+        let ms=UInt64(now*1000)
+        let start=first[path] ?? ms
+        first[path]=start
+        pending[path]=Double(klar_guard_deadline(start,ms,UInt32((delay(path)*1000).rounded())))/1000
     }
     func overflow(){lock.lock();lost=true;lock.unlock()}
     func take(now:TimeInterval=ProcessInfo.processInfo.systemUptime)->([String],Bool) {
@@ -32,7 +36,7 @@ final class GuardInbox: @unchecked Sendable {
         var indices=[UInt32](repeating:0,count:48)
         let count=klar_due_batch(deadlines,deadlines.count,now,&indices,48)
         let batch=indices.prefix(count).map{snapshot[Int($0)].key}
-        for key in batch {pending.removeValue(forKey:key)}
+        for key in batch {pending.removeValue(forKey:key);first.removeValue(forKey:key)}
         return (batch,lost)
     }
 }
@@ -59,6 +63,12 @@ final class LiveGuard {
                 if f & (kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagUserDropped) != 0 {inbox.overflow()}
                 if inbox.allEvents {
                     if let path=paths[i] as? String {inbox.push(path)} else {inbox.overflow()}
+                    continue
+                }
+                if f & kFSEventStreamEventFlagItemIsDir != 0,
+                   f & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed) != 0,
+                   let path=paths[i] as? String {
+                    inbox.push(path)
                     continue
                 }
                 guard f & kFSEventStreamEventFlagItemIsFile != 0,
@@ -123,5 +133,25 @@ final class RecentSignatures: @unchecked Sendable {
             if url.resolvingSymlinksInPath().path==url.standardizedFileURL.path {valid.insert(path)}
         }
         invalidate()
+    }
+}
+
+// Called on a utility worker, never in the FSEvents callback. Do not
+// descend through symlinks, cloud placeholders or nested mount points.
+extension GuardInbox {
+    func expand(_ url:URL) throws {
+        let path=url.path
+        guard path.utf8CString.withUnsafeBytes({klar_guard_entry($0.bindMemory(to:UInt8.self).baseAddress,$0.count-1,0,1)})==32,
+              url.resolvingSymlinksInPath().path==url.standardizedFileURL.path else{return}
+        let keys:Set<URLResourceKey>=[.isDirectoryKey,.isSymbolicLinkKey,.isUbiquitousItemKey,.isVolumeKey]
+        let info=try url.resourceValues(forKeys:keys)
+        guard info.isDirectory==true,info.isSymbolicLink != true,info.isUbiquitousItem != true,info.isVolume != true else{return}
+        var error:Error?
+        guard let entries=FileManager.default.enumerator(at:url,includingPropertiesForKeys:nil,options:[.skipsSubdirectoryDescendants],errorHandler:{_,e in error=e;return false}) else{throw CocoaError(.fileReadUnknown)}
+        for case let child as URL in entries {
+            if Task.isCancelled {return}
+            push(child.path)
+        }
+        if let error {throw error}
     }
 }

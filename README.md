@@ -1,8 +1,16 @@
-# Klar 4.7.0 for Mac og Windows (testutgave)
+# Klar 4.8.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.8.0
+
+- Klar bruker en dypere søkeindeks i ClamAV. Filgrenser, arkivtolking og utvalg av signaturer er uendret. Hastigheten varierer med maskinbelastning og filinnhold.
+- Et manuelt søk kan overta en ledig motor fra utvidet filkontroll. Filene leses og sammenlignes på nytt før et kontrollresultat kan gjenbrukes. Nye hendelser kan starte en egen motor.
+- Utvidet filkontroll følger nå også nye og innflyttede mapper ett nivå om gangen. Ved gjentatte endringer setter Rust en grense på ti sekunder for hvor lenge samme køplass kan utsettes. Selve kontrollen kan ta lengre tid.
+- Hvis motoren er utilgjengelig, varsler Klar og prøver igjen. Ved køtap må du skanne manuelt. Overvåkingen skjer etter lagring mens Klar kjører og blokkerer ikke oppstart.
+- Test med lokal ClamAV på Mac ved å kjøre `python3 Tests/ArchiveProbe.py`. Testen lager en midlertidig database med en ufarlig markør og endrer ikke systemets virusdatabase.
 
 ## Nytt i 4.7.0
 

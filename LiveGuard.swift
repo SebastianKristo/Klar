@@ -9,10 +9,12 @@ import AppKit
             return Double(klar_guard_delay(flags))/1000
         }) else{watchStatus="Kunne ikke starte filkontroll";return}
         defer{withExtendedLifetime(guardStream){}}
+        let inbox=guardStream.inbox
         let external=UserDefaults.standard.bool(forKey:"watchExternal")
         var volumes=[String:LiveGuard]()
         var nextCheck=0.0, failed=0
         var total=0,missed=0
+        var failures:UInt32=0
         var warning=""
         var reportedLoss=false
         let roots=([home.appendingPathComponent("Downloads").path]+(UserDefaults.standard.stringArray(forKey:"watchFolders") ?? [])).map{$0+"/"}
@@ -41,30 +43,34 @@ import AppKit
                 if message.isEmpty {message=warning}
             }
             if !batch.isEmpty {
-                let result=await Task.detached(priority:.utility){()->(ResidentAV.Result?,Int,[String],Int) in
+                let result=await Task.detached(priority:.utility){()->(ResidentAV.Result?,[URL],[String],Int) in
                     var urls=[URL](), suspicious=[String](), unavailable=0
                     for path in batch {
                         let include=allWrites || roots.contains(where:{path.hasPrefix($0)}) || fm.isExecutableFile(atPath:path)
                         let flags=path.utf8CString.withUnsafeBytes{klar_watch_policy($0.bindMemory(to:UInt8.self).baseAddress,$0.count-1,include ? 1:0)}
-                        guard flags != 0 else{continue}
                         let url=URL(fileURLWithPath:path)
                         let info:URLResourceValues
-                        do {info=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.isUbiquitousItemKey])}
+                        do {info=try url.resourceValues(forKeys:[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.isUbiquitousItemKey])}
                         catch {
                             let e=error as NSError
                             if !(e.domain==NSCocoaErrorDomain && e.code==NSFileReadNoSuchFileError) {unavailable+=1}
                             continue
                         }
-                        guard info.isRegularFile==true,info.isSymbolicLink != true,info.isUbiquitousItem != true,
+                        if info.isDirectory==true {
+                            do {try inbox.expand(url)} catch {unavailable+=1}
+                            continue
+                        }
+                        guard flags != 0,info.isRegularFile==true,info.isSymbolicLink != true,info.isUbiquitousItem != true,
                               url.resolvingSymlinksInPath().path==url.standardizedFileURL.path else{continue}
                         urls.append(url)
                         if flags & 8 != 0 {suspicious.append(url.lastPathComponent)}
                     }
-                    return (urls.isEmpty ? nil:ResidentAV.live.scan(urls),urls.count,suspicious,unavailable)
+                    return (urls.isEmpty ? nil:ResidentAV.live.scan(urls),urls,suspicious,unavailable)
                 }.value
                 if Task.isCancelled{return}
                 missed+=result.3
                 if let report=result.0 {
+                    failures=0
                     total+=report.files+report.cached; missed+=report.skipped
                     if !report.findings.isEmpty || !result.2.isEmpty {
                         warning = !report.findings.isEmpty ? "Mulig skadevare" : "Sjekk filnavn"
@@ -74,14 +80,18 @@ import AppKit
                     }
                     // Recording every clean event in UserDefaults would trigger more writes.
                     if !allWrites || !report.findings.isEmpty {record(report.summary)}
-                } else if result.1>0 {missed+=result.1;warning="ClamAV utilgjengelig"}
+                } else if !result.1.isEmpty {
+                    if failures==0 {log("ClamAV utilgjengelig. Filene legges tilbake i køen.")}
+                    failures=min(failures+1,6)
+                    for url in result.1 {inbox.push(url.path)}
+                }
             }
             let label=allWrites ? "Overvåker alle filtyper":"Overvåker risikofiler"
             let coverage=(volumes.isEmpty ? "1 disk":"\(1+volumes.count) disker")+(failed>0 ? " • mangler disktilgang":"")
             let detail=warning.isEmpty ? "\(label) • \(total) kontrollert • \(missed) ufullstendige" : warning
-            let next=coverage+" • "+detail
+            let next=coverage+" • "+(failures>0 ? "ClamAV utilgjengelig. Prøver på nytt.":detail)
             if watchStatus != next {watchStatus=next}
-            do {try await Task.sleep(for:.milliseconds(Int(klar_guard_poll(UInt32(batch.count),0))))}catch{return}
+            do {try await Task.sleep(for:.milliseconds(Int(klar_guard_poll(UInt32(batch.count),failures))))}catch{return}
         }
     }
 }

@@ -25,13 +25,14 @@ internal static class Native {
         }catch(Exception e)when(e is IOException or UnauthorizedAccessException){return 0;}
     }
     [DllImport(Core)] internal static extern uint klar_data_copy(byte[] path,nuint length);
-    [DllImport(Core)] static extern uint klar_watch_policy(byte[] path,nuint length,uint includeRegular);
     [DllImport(Core)] internal static extern uint klar_av_parallelism(uint cores,uint files);
     [DllImport(Core)] internal static extern uint klar_guard_delay(uint flags);
     [DllImport(Core)] internal static extern uint klar_guard_poll(uint batch,uint failures);
-    internal static uint GuardFlags(string path,bool all=false){
+    [DllImport(Core)] internal static extern ulong klar_guard_deadline(ulong first,ulong now,uint delay);
+    [DllImport(Core)] static extern uint klar_guard_entry(byte[] path,nuint length,uint regular,uint directory);
+    internal static uint GuardFlags(string path,bool all=false,bool directory=false){
         var bytes=System.Text.Encoding.UTF8.GetBytes(path);
-        return klar_watch_policy(bytes,(nuint)bytes.Length,all?1u:0u);
+        return klar_guard_entry(bytes,(nuint)bytes.Length,all?1u:0u,directory?1u:0u);
     }
     [DllImport(Core)] internal static extern double klar_process_cpu(ulong before,ulong after,double dt,double hz,uint cores);
     [DllImport(Core)] static extern nuint klar_leaders(double[] scores,nuint n,[Out] uint[] ids,nuint capacity);

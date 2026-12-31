@@ -43,6 +43,16 @@ try{
         if(!pair.Contains("1 skannet • 1 gjenbrukt • 1 funn")||!pair.Contains(b))throw new Exception(pair);
         Console.WriteLine("OK: same name and length, changed content");
     }
+    var zip=Path.Combine(root.FullName,"container.zip");
+    using(var archive=System.IO.Compression.ZipFile.Open(zip,System.IO.Compression.ZipArchiveMode.Create)){
+        using var writer=new StreamWriter(archive.CreateEntry("nested/test.txt").Open());
+        writer.Write(marker);
+    }
+    for(int i=0;i<2;i++){
+        var result=av.Run([zip],true);
+        if(!result.Contains("1 skannet • 0 gjenbrukt • 1 funn")||!result.Contains(zip))throw new Exception(result);
+    }
+    Console.WriteLine("OK: compressed marker detected twice");
     File.AppendAllText(signature,"\n");
     Check("RELOAD");
 }finally{root.Delete(true);}

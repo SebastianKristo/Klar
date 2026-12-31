@@ -235,7 +235,7 @@ extension Model {
                 let batch=Array(files.dropFirst(start).prefix(40))
                 watchStatus="Skanner "+String(batch.count)+" nye eller endrede filer …"
                 let result=await Task.detached(priority:.utility){
-                    ResidentAV.shared.scan(batch)?.local ?? LocalResult.run(bin,["--infected","--follow-file-symlinks=0","--follow-dir-symlinks=0"]+batch.map(\.path))
+                    ResidentAV.live.scan(batch)?.local ?? LocalResult.run(bin,["--infected","--follow-file-symlinks=0","--follow-dir-symlinks=0"]+batch.map(\.path))
                 }.value
                 if Task.isCancelled{return}
                 if result.status==0 || result.status==1 {await changes.acknowledge(batch)}
