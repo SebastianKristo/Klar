@@ -117,3 +117,41 @@ fn small_batches_keep_the_cpu_reserve() {
     assert_eq!(klar_batch_workers(32, 2048, 128), 8);
     assert_eq!(klar_batch_workers(4, 0, 0), 0);
 }
+
+// Keep equal-cost files in discovery order. A zero cost (including a
+// failed metadata lookup) still gets a slot. No heap needed in the DLL.
+pub fn scan_order(costs: &[u64], order: &mut [u32]) -> u64 {
+    let largest = costs.iter().copied().max().unwrap_or(0);
+    for (index, slot) in order.iter_mut().enumerate() {
+        *slot = index as u32;
+    }
+    if largest >= 65536 {
+        order.sort_unstable_by_key(|&i| (core::cmp::Reverse(costs[i as usize]), i));
+    }
+    largest
+}
+
+// Caller supplies disjoint arrays of n elements. Windows batches are capped
+// at 2048 files, Mac at 8192.
+#[no_mangle]
+pub unsafe extern "C" fn klar_scan_order(costs: *const u64, order: *mut u32, n: usize, largest: *mut u64) -> u32 {
+    if costs.is_null() || order.is_null() || largest.is_null() || n == 0 || n > 8192 {
+        return 0;
+    }
+    *largest = scan_order(core::slice::from_raw_parts(costs, n), core::slice::from_raw_parts_mut(order, n));
+    1
+}
+
+#[test]
+fn ordering_is_a_complete_permutation() {
+    for n in [1usize, 48, 2048, 8192] {
+        let costs: Vec<_> = (0..n).map(|i| (i % 17) as u64 * 65536).collect();
+        let mut order = vec![u32::MAX; n];
+        let mut largest = 0;
+        assert_eq!(unsafe {klar_scan_order(costs.as_ptr(),order.as_mut_ptr(),n,&mut largest)},1);
+        assert_eq!(largest,*costs.iter().max().unwrap());
+        let mut expected: Vec<_> = (0..n as u32).collect();
+        expected.sort_by_key(|i| core::cmp::Reverse(costs[*i as usize]));
+        assert_eq!(order,expected);
+    }
+}

@@ -222,12 +222,15 @@ impl Engine {
     }
 }
 fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<Vec<PathBuf>> {
-    paths.sort_by_cached_key(|(size, path)| {
-        std::cmp::Reverse(schedule::cost(path.as_os_str().as_bytes(), *size))
-    });
+    let costs: Vec<_> = paths.iter().map(|(size, path)| {
+        schedule::cost(path.as_os_str().as_bytes(), *size)
+    }).collect();
+    let mut order = vec![0; paths.len()];
+    schedule::scan_order(&costs, &mut order);
     let mut keys = HashMap::new();
     let mut groups: Vec<Vec<PathBuf>> = Vec::new();
-    for (size, path) in paths.drain(..) {
+    for i in order {
+        let (size, path) = std::mem::take(&mut paths[i as usize]);
         let raw = path.as_os_str().as_bytes();
         if unsafe { guard::klar_data_copy(raw.as_ptr(), raw.len()) } != 0 {
             let index = *keys

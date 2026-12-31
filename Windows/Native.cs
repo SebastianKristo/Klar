@@ -17,6 +17,13 @@ internal static class Native {
         int count=(int)klar_due_batch(deadlines,(nuint)deadlines.Length,now,result,48);
         return result[..count];
     }
+    [DllImport(Core)] static extern uint klar_scan_order(ulong[] costs,[Out] uint[] order,nuint count,out ulong largest);
+    internal static uint[] ScanOrder(ulong[] costs,out ulong largest){
+        var order=new uint[costs.Length];
+        if(klar_scan_order(costs,order,(nuint)costs.Length,out largest)!=1)
+            throw new IOException("Ugyldig arbeidsliste for ClamAV.");
+        return order;
+    }
     internal static ulong ScanCost(FileInfo file){
         try{
             if((file.Attributes & FileAttributes.ReparsePoint)!=0)return 0;

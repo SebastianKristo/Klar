@@ -61,6 +61,7 @@ struct MainView:View {
     @ObservedObject var m:Model
     @AppStorage("watch") var watch=false
     @Environment(\.accessibilityReduceMotion) var reduce
+    @AppStorage("checkFiles") var checkFiles=false
     @AppStorage("accessGuide32") var seen=false
     @State private var hoveredModule:Area?
     @Namespace var sidebar
@@ -178,6 +179,9 @@ struct MainView:View {
         .animation(reduce ? nil:.spring(duration:0.42,bounce:0.09),value:m.area)
         .animation(reduce ? nil:.easeInOut(duration:0.26),value:m.detail)
         .animation(reduce ? nil:.easeInOut(duration:0.32),value:m.done)
+        .onChange(of:checkFiles,initial:true){ _,enabled in
+            if enabled {Task.detached(priority:.utility){ResidentAV.shared.prepare()}}
+        }
         .onChange(of:m.area){FX.play("select")}
         .onChange(of:m.stage){old,new in if !m.background.isEmpty {return} else if old==nil && new != nil {FX.play("start")} else if new==nil && !m.done {FX.play("stop")} else if new != nil {FX.play("tap")}}
         .onChange(of:m.done){if m.done {FX.play("finish")}}

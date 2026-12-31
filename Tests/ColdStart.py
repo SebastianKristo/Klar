@@ -1,0 +1,33 @@
+"""Time database loading separately from scanning with a fresh macOS worker."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from time import monotonic
+
+brew = next(p for p in (Path('/opt/homebrew'), Path('/usr/local'))
+            if (p / 'lib/libclamav.12.dylib').exists())
+env = dict(os.environ, CVD_CERTS_DIR=str(brew / 'etc/clamav/certs'))
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    for i in range(6000):
+        (folder / f'{i}.txt').write_text(f'Ordinary harmless file for testing {i}')
+    for exe in sys.argv[1:] or ['Klar.app/Contents/MacOS/KlarAV']:
+        print(exe, flush=True)
+        (folder / '123.txt').write_text('Ordinary harmless file for testing 123')
+        start = monotonic()
+        with subprocess.Popen([exe, str(brew)], text=True, env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as worker:
+            for label, expected in [('load','0 0'),('first','6000 0'),('repeat','0 6000'),('changed','1 5999')]:
+                if label == 'changed':
+                    (folder / '123.txt').write_text('changed content')
+                request = '' if label == 'load' else os.fsencode(folder).hex()
+                worker.stdin.write(request + '\n')
+                worker.stdin.flush()
+                result = worker.stdout.readline().strip()
+                print(label, round(monotonic()-start,3), result, flush=True)
+                assert result == f'D {expected} 0 0', result
+                start = monotonic()
+            worker.stdin.close()
+            assert worker.wait(timeout=30) == 0

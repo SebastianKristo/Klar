@@ -32,13 +32,13 @@ final class ResidentAV: @unchecked Sendable {
         try? output?.close()
         worker=nil; input=nil; output=nil
     }
-    private func start() throws {
+    private func start(borrow:Bool=true) throws {
         if worker?.isRunning == true { return }
         stop()
         // Borrow only an idle live engine. Transfer its pipes as a unit;
         // the next event can immediately launch a separate worker.
-        if self === Self.shared {
-            let donor=Self.live
+        if borrow {
+            let donor=self === Self.shared ? Self.live : Self.shared
             if donor.lock.try() {
                 defer {donor.lock.unlock()}
                 if donor.worker?.isRunning==true,let reader=donor.output,let writer=donor.input {
@@ -61,6 +61,30 @@ final class ResidentAV: @unchecked Sendable {
         worker=p; input=toWorker.fileHandleForWriting; output=fromWorker.fileHandleForReading
         _ = fcntl(toWorker.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1)
     }
+    // The child loads signatures before its first stdin read. Do not enqueue
+    // a dummy scan or hold the request lock during database compilation.
+    func prepare() {
+        guard lock.try() else {return}
+        defer {lock.unlock()}
+        guard worker?.isRunning != true else {return}
+        let donor=self === Self.shared ? Self.live : Self.shared
+        guard donor.lock.try() else {return}
+        defer {donor.lock.unlock()}
+        guard donor.worker?.isRunning != true else {return}
+        idle?.cancel()
+        generation+=1
+        do {try start(borrow:false);scheduleStop()} catch {stop()}
+    }
+    private func scheduleStop() {
+        let id=generation
+        let timer=DispatchWorkItem { [weak self] in
+            guard let self else{return}
+            self.lock.lock();defer{self.lock.unlock()}
+            if id==self.generation {self.stop()}
+        }
+        idle=timer
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+900,execute:timer)
+    }
     private func decode(_ s:Substring)->String? {
         let a=Array(s.utf8)
         guard a.count%2==0 else{return nil}
@@ -76,16 +100,7 @@ final class ResidentAV: @unchecked Sendable {
         while !lock.lock(before:Date(timeIntervalSinceNow:0.2)){if Task.isCancelled{return nil}}
         defer{lock.unlock()}
         idle?.cancel(); generation+=1
-        let id=generation
-        defer {
-            let timer=DispatchWorkItem { [weak self] in
-                guard let self else{return}
-                self.lock.lock();defer{self.lock.unlock()}
-                if id==self.generation {self.stop()}
-            }
-            idle=timer
-            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+900,execute:timer)
-        }
+        defer { scheduleStop() }
         let request=Data((paths.map{$0.path.utf8.map{String(format:"%02x",$0)}.joined()}.joined(separator:" ")+"\n").utf8)
         do {
             for attempt in 0...1 {

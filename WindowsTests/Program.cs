@@ -38,6 +38,8 @@ try {
     }
     var archive=Path.Combine(root.FullName,"prøve.ZIP");
     File.WriteAllBytes(archive,new byte[65536]);
+    var sortedIndices=Native.ScanOrder([0,70000,90000,70000],out var maximumCost);
+    if(maximumCost!=90000 || !sortedIndices.SequenceEqual(new uint[]{2,1,3,0}))throw new Exception("ordering ABI");
     if(Native.ScanCost(new FileInfo(archive))!=12UL*65536)throw new Exception("archive priority ABI");
     File.Delete(archive);
     var a=Path.Combine(root.FullName,"a.msi");

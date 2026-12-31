@@ -98,24 +98,14 @@ internal sealed class VirusEngine {
             int s=scanned,c=cached,e0=skipped,l=links;
             var copies=new System.Collections.Concurrent.ConcurrentDictionary<(string,string),CopyState>();
             ulong largest=0;
-            if(!filesOnly && batch.Count>1){
-                var costs=batch.Select(Native.ScanCost).ToArray();
-                largest=costs.Max();
-                if(largest>=65536){
-                    var items=batch.ToArray();
-                    Array.Sort(costs,items);
-                    Array.Reverse(items);
-                    batch.Clear();
-                    batch.AddRange(items);
-                }
-            }
+            uint[]? order=filesOnly || batch.Count<2 ? null : Native.ScanOrder(batch.Select(Native.ScanCost).ToArray(),out largest);
             int next=-1;
             Parallel.For(0,(int)Native.klar_batch_workers((uint)Environment.ProcessorCount,(uint)batch.Count,largest),worker=>{
                 using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer=new byte[65536];
                 int i;
                 while((i=Interlocked.Increment(ref next))<batch.Count){
-                    var item=batch[i];
+                    var item=batch[order==null ? i : checked((int)order[i])];
                     try{
                         if((item.Attributes&FileAttributes.ReparsePoint)!=0 && item.LinkTarget!=null){Interlocked.Increment(ref links);continue;}
                         if(!Scan.Safe(item)){Interlocked.Increment(ref skipped);continue;}
@@ -179,6 +169,31 @@ internal sealed class Antivirus {
         try{if(worker is {HasExited:false})worker.Kill();}catch(InvalidOperationException){}
         worker?.Dispose();worker=null;
     }
+    Process Start(){
+        if(worker==null||worker.HasExited){
+            Stop();
+            var config=new ProcessStartInfo(Environment.ProcessPath!,"--klar-av-worker"){
+                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true
+            };
+            config.Environment["CVD_CERTS_DIR"]=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV","certs");
+            worker=Process.Start(config)??throw new IOException();
+        }
+        return worker;
+    }
+    internal static void Prepare(){
+        // Do not wait for, cancel or duplicate an active scan.
+        if(!foreground.gate.Wait(0))return;
+        try{
+            if(foreground.worker is {HasExited:false} || !background.gate.Wait(0))return;
+            try{
+                if(background.worker is {HasExited:false})return;
+                foreground.Start();
+                foreground.idle.Change(TimeSpan.FromMinutes(15),Timeout.InfiniteTimeSpan);
+            }finally{background.gate.Release();}
+        }catch(Exception ex)when(ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception){
+            foreground.Stop(); // The real request will retry and report any failure.
+        }finally{foreground.gate.Release();}
+    }
     internal static Task<string> Run(string folder,CancellationToken token)=>foreground.Request(JsonSerializer.Serialize(folder),token);
     internal static Task<string> RunFiles(string[] files,CancellationToken token)=>background.Request(JsonSerializer.Serialize(files),token);
     async Task<string> Request(string request,CancellationToken token){
@@ -187,27 +202,21 @@ internal sealed class Antivirus {
             idle.Change(Timeout.Infinite,Timeout.Infinite);
             // Transfer an idle background process only. The same worker still
             // verifies database generation and content hashes on every request.
-            if(ReferenceEquals(this,foreground)&&(worker==null||worker.HasExited)&&background.gate.Wait(0)){
+            var donor=ReferenceEquals(this,foreground)?background:foreground;
+            if((worker==null||worker.HasExited)&&donor.gate.Wait(0)){
                 try{
-                    if(background.worker is {HasExited:false} warm){
+                    if(donor.worker is {HasExited:false} warm){
                         Stop();
-                        background.idle.Change(Timeout.Infinite,Timeout.Infinite);
+                        donor.idle.Change(Timeout.Infinite,Timeout.Infinite);
                         worker=warm;
-                        background.worker=null;
+                        donor.worker=null;
                     }
-                }finally{background.gate.Release();}
+                }finally{donor.gate.Release();}
             }
             for(int attempt=0;attempt<2;attempt++){
-                if(worker==null||worker.HasExited){
-                    Stop();
-                    var config=new ProcessStartInfo(Environment.ProcessPath!,"--klar-av-worker"){
-                        CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true
-                    };
-                    config.Environment["CVD_CERTS_DIR"]=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV","certs");
-                    worker=Process.Start(config)??throw new IOException();
-                }
-                await worker.StandardInput.WriteLineAsync(request);
-                var line=await worker.StandardOutput.ReadLineAsync(token);
+                var process=Start();
+                await process.StandardInput.WriteLineAsync(request);
+                var line=await process.StandardOutput.ReadLineAsync(token);
                 if(line==null)throw new IOException("ClamAV avsluttet uten resultat.");
                 var response=JsonSerializer.Deserialize<string>(line)??throw new IOException();
                 if(response!="RELOAD")return response;

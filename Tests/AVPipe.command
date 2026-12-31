@@ -13,6 +13,8 @@ echo 'D 0 1 0 4'
 read -r request
 echo 'D 1 0 0'
 read -r request
+echo 'D 0 1 0 0'
+read -r request
 WORKER
 chmod +x .checks/pipe/KlarAV
 python3 -c 'import subprocess; subprocess.run([".checks/pipe/probe"], timeout=15, check=True)'

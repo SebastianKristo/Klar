@@ -1,8 +1,14 @@
-# Klar 4.10.0 for Mac og Windows (testutgave)
+# Klar 4.11.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.11.0
+
+- Når du har aktivert virussøk på Mac, kan Klar laste inn signaturene når hovedvinduet åpnes. Filovervåking kan også starte motoren. På Windows starter forberedelsen når du åpner Beskyttelse med lokal ClamAV-database. Dette bruker CPU og minne før skanningen. En ledig motor avsluttes etter 15 minutter.
+- Manuell skanning og filovervåking kan begge overta en ledig motor. Pågående skanninger beholder sin egen motor.
+- Rust bestemmer rekkefølgen på antivirusjobbene. Testen i `python3 Tests/ColdStart.py` måler databaseoppstart, første skanning av 6 000 midlertidige filer, gjentatt skanning og kontroll etter én endring på Mac.
 
 ## Nytt i 4.10.0
 

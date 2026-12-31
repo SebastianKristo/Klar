@@ -7,11 +7,13 @@ enum Utility {static func binary(_ name:String)->String? {"/opt/homebrew/bin/"+n
   let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer {try? FileManager.default.removeItem(at:file)}
   try Data("klar test".utf8).write(to:file)
+  ResidentAV.live.prepare()
+  ResidentAV.shared.prepare()
   for (i,n) in [0,1,0].enumerated() {
     if n==0 {try Data(UUID().uuidString.utf8).write(to:file)}
     let r=(i==0 ? ResidentAV.live:ResidentAV.shared).scan([file])!
     print(r.summary);fflush(stdout);precondition(r.cached==n && r.files==1-n && r.skipped==0 && r.links==4*n)
   }
-  precondition(ResidentAV.live.scan([file])?.files==1)
+  precondition(ResidentAV.live.scan([file])?.cached==1)
  }
 }

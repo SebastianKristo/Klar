@@ -20,6 +20,7 @@ mod files;
 #[cfg(windows)]
 #[link(name = "msvcrt", kind = "raw-dylib")]
 extern "C" {
+    fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
     fn memset(dst: *mut u8, value: i32, len: usize) -> *mut u8;
 }
 #[cfg(windows)]
@@ -43,3 +44,6 @@ static LENGTH:unsafe extern "C" fn(*const u8)->usize=strlen;
 #[cfg(windows)]
 #[used]
 static COMPARE:unsafe extern "C" fn(*const u8,*const u8,usize)->i32=memcmp;
+#[cfg(windows)]
+#[used]
+static COPY: unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8 = memcpy;

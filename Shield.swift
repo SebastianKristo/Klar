@@ -66,6 +66,7 @@ enum Shield {
         monitor=nil
         watchStatus=on ? "Starter kontroll …":"Nedlastingskontroll av"
         if on {
+            Task.detached(priority:.utility){ResidentAV.live.prepare()}
             let broad=UserDefaults.standard.bool(forKey:"watchVolume")
             monitor=Task {if broad {await watchVolume()} else {await watchDownloads()}}
         }
