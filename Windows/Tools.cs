@@ -1,0 +1,95 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace KlarWin;
+public partial class Main {
+    void Apps(object sender,RoutedEventArgs e)=>ToolsWindow(false);
+    void Security(object sender,RoutedEventArgs e)=>ToolsWindow(true);
+    void ToolsWindow(bool protection){
+        string title=protection?"Microsoft Defender":"Programoppdateringer";
+        var stack=new StackPanel{Margin=new Thickness(22)};
+        var window=new Window{Owner=this,Title=title,Width=680,Height=495,ShowInTaskbar=false,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
+            Background=new LinearGradientBrush(protection?Color.FromRgb(123,14,79):Color.FromRgb(22,78,158),
+                Color.FromRgb(21,9,56),55),Foreground=Brushes.White,Content=stack};
+        var header=new StackPanel{Orientation=Orientation.Horizontal};
+        header.Children.Add(Medal(protection?2:4,protection?"\uEA18":"\uE71D",42));
+        header.Children.Add(new TextBlock{Text=title,FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center});
+        stack.Children.Add(header);
+        stack.Children.Add(new TextBlock{Margin=new Thickness(5,14,5,12),TextWrapping=TextWrapping.Wrap,
+            Text=protection?"Les lokal status. Start en skanning eller se karantene i Windows-sikkerhet.":
+            "WinGet kontakter pakkekilden når du søker. Ingen programmer installeres eller fjernes."});
+        var output=new TextBox{IsReadOnly=true,IsReadOnlyCaretVisible=true,FontFamily=new FontFamily("Consolas"),
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
+            Padding=new Thickness(14),Background=new SolidColorBrush(Color.FromArgb(50,0,0,35)),
+            BorderThickness=new Thickness(0),Foreground=Brushes.White,Height=245,
+            Text=protection?"Klikk på Les status.":"Velg Søk med WinGet for å se tilgjengelige oppdateringer."};
+        stack.Children.Add(new Border{CornerRadius=new CornerRadius(14),Padding=new Thickness(4),
+            Background=new SolidColorBrush(Color.FromArgb(28,255,255,255)),Child=output});
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,10,0,0)};
+        stack.Children.Add(actions);
+        Button Add(string name,Action run){
+            var button=new Button{Content=name};
+            button.Click+=(_,_)=>run();actions.Children.Add(button);return button;
+        }
+        using var lifetime=new CancellationTokenSource();
+        window.Closed+=(_,_)=>lifetime.Cancel();
+        var query=Add(protection?"Les status":"Søk med WinGet",()=>{});
+        query.Click+=async (_,_)=>{
+            query.IsEnabled=false;
+            output.Text=protection?"Leser status …":"Ser etter oppdateringer …";
+            try{output.Text=await ReadTools(protection,lifetime.Token);}
+            catch(OperationCanceledException){output.Text="Tidsavbrudd. Prøv igjen.";}
+            catch(Exception ex){output.Text=ex.Message;}
+            finally{query.IsEnabled=true;}
+        };
+        if(protection)Add("Windows-sikkerhet ↗",()=>Open("windowsdefender:"));
+        else{
+            Add("Installerte apper ↗",()=>Open("ms-settings:appsfeatures"));
+            Add("Oppstart ↗",()=>Open("ms-settings:startupapps"));
+        }
+        window.Loaded+=(_,_)=>Fade(stack);
+        window.ShowDialog();
+    }
+    static async Task<string> ReadTools(bool protection,CancellationToken lifetime){
+        var path=protection?Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"):
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Microsoft\WindowsApps\winget.exe");
+        var start=new ProcessStartInfo(path){CreateNoWindow=true,UseShellExecute=false,
+            RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
+        if(protection){
+            start.ArgumentList.Add("-NoProfile");start.ArgumentList.Add("-NonInteractive");start.ArgumentList.Add("-Command");
+            start.ArgumentList.Add("""
+                $ErrorActionPreference='Stop'
+                [Console]::OutputEncoding=[Text.Encoding]::UTF8
+                $s=Get-MpComputerStatus
+                function State($v){if($null -eq $v){'Ukjent'}elseif($v){'På'}else{'Av'}}
+                "Antivirus                $(State $s.AntivirusEnabled)"
+                "Sanntidsbeskyttelse      $(State $s.RealTimeProtectionEnabled)"
+                "Atferdsovervåking        $(State $s.BehaviorMonitorEnabled)"
+                "Signaturversjon          $($s.AntivirusSignatureVersion)"
+                "Sist oppdatert           $($s.AntivirusSignatureLastUpdated)"
+                "Siste hurtigskanning     $($s.QuickScanEndTime)"
+                "Siste fullskanning       $($s.FullScanEndTime)"
+                """);
+        }else{
+            foreach(var arg in new[]{"upgrade","--source","winget","--disable-interactivity"})start.ArgumentList.Add(arg);
+        }
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var process=Process.Start(start)??throw new IOException("Verktøyet kunne ikke åpnes.");
+        var stdout=process.StandardOutput.ReadToEndAsync();
+        var stderr=process.StandardError.ReadToEndAsync();
+        try {await process.WaitForExitAsync(timeout.Token);}
+        catch(OperationCanceledException){try{process.Kill();}catch(InvalidOperationException){} throw;}
+        string result=(await stdout).Trim(),error=(await stderr).Trim();
+        if(process.ExitCode!=0)return $"Kontrollen ble ikke fullført ({process.ExitCode}).\n{error}\n{result}";
+        return result.Length==0?"Ingen data fra verktøyet.":result;
+    }
+}

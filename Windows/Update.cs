@@ -7,13 +7,15 @@ using System.Windows.Media;
 
 namespace KlarWin;
 public partial class Main {
+    string? availableRelease;
     const string GitHub="https://github.com/SebastianKristo/Klar/releases/latest/download";
     async System.Threading.Tasks.Task WatchReleases(){
         while(IsLoaded){
             try {
                 var r=await KlarRelease.Check(GitHub);
                 var installed=typeof(Main).Assembly.GetName().Version!.ToString(3);
-                ReleaseButton.Content=Version.Parse(r.version)>Version.Parse(installed)
+                availableRelease=Native.VersionKey(r.version)>Native.VersionKey(installed) ? r.version : null;
+                ReleaseButton.Content=availableRelease!=null
                     ? "Oppdater til "+r.version : "Oppdater Klar …";
             } catch(Exception ex){ Debug.WriteLine(ex.Message); }
             await System.Threading.Tasks.Task.Delay(TimeSpan.FromHours(6));
@@ -51,7 +53,7 @@ public partial class Main {
                 var path=source.Text.Trim();
                 var release=await KlarRelease.Check(path);
 
-                if(Version.Parse(release.version)<=Version.Parse(current)){
+                if(Native.VersionKey(release.version)<=Native.VersionKey(current)){
                     note.Text="Du har nyeste versjon fra denne kilden.";return;
                 }
                 note.Text="Klar "+release.version+" er tilgjengelig.";

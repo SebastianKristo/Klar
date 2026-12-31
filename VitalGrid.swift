@@ -2,6 +2,9 @@ import SwiftUI
 
 struct VitalGrid:View {
     let data:Reading
+    @State private var hover:Int?
+    @AppStorage("plotHeat") private var heat=false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var select:((Int)->Void)?
     var v:DeviceMetrics {data.monitor}
     func degree(_ n:Double)->String {n<0 ? "–":String(Int(n.rounded()))+" °C"}
@@ -15,19 +18,29 @@ struct VitalGrid:View {
                 Text(badge).font(.caption).padding(.horizontal,5).padding(.vertical,3).background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:5))
             }
             Text(value).font(.system(size:22,weight:.bold,design:.rounded))
+                .contentTransition(reduced ? .identity:.numericText())
             plot().frame(height:21)
             Text(foot).font(.caption).opacity(0.79)
         }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth:.infinity).frame(height:select == nil ? 99:91).monitorCard(tint)
         if let select {
             Button {select(id)} label:{content.contentShape(Rectangle())}.help("Vis detaljer for "+title)
+                .overlay(RoundedRectangle(cornerRadius:16).stroke(tint.opacity(hover==id ? 0.64:0),lineWidth:1.2).allowsHitTesting(false))
+                .scaleEffect(hover==id && !reduced ? 1.012:1)
+                .onHover{ inside in
+                    if inside {hover=id} else if hover==id {hover=nil}
+                }.animation(reduced ? nil:.spring(duration:0.22,bounce:0.12),value:hover)
         } else {content}
     }
     func chart(_ series:[Double],_ tint:Color,_ scale:Double=100)->some View{
         Canvas{ctx,size in
+            guard !series.isEmpty else{return}
+            let sizeNeeded=(series.count-1)*4+1
+            var curve=[Double](repeating:0,count:sizeNeeded)
+            guard klar_plot(series,series.count,max(1,scale),&curve,sizeNeeded)>0 else{return}
             var line=Path()
-            for (i,n) in series.enumerated(){
-                let x=CGFloat(i)*size.width/CGFloat(max(1,series.count-1))
-                let y=size.height*(1-min(1,max(0,n/max(1,scale))))
+            for (i,n) in curve.enumerated(){
+                let x=CGFloat(i)*size.width/CGFloat(max(1,curve.count-1))
+                let y=size.height*(1-n)
                 if i==0 {line.move(to:CGPoint(x:x,y:y))} else {line.addLine(to:CGPoint(x:x,y:y))}
             }
             if series.count > 1 {
@@ -38,6 +51,10 @@ struct VitalGrid:View {
                 ctx.fill(area,with:.linearGradient(Gradient(colors:[tint.opacity(0.32),tint.opacity(0.015)]),startPoint:.zero,endPoint:CGPoint(x:0,y:size.height)))
             }
             ctx.stroke(line,with:.color(tint),lineWidth:1.6)
+            if let n=curve.last {
+                let x=curve.count==1 ? 2:size.width-2
+                ctx.fill(Path(ellipseIn:CGRect(x:x-2,y:size.height*(1-n)-2,width:4,height:4)),with:.color(tint))
+            }
         }
     }
     func badge(_ text:String)->some View {
@@ -53,6 +70,10 @@ struct VitalGrid:View {
                 Text(v.score<0 ? "–":String(v.score)).font(.system(size:29,weight:.bold,design:.rounded))
                 Text(v.score<0 ? "Måler …":v.score>=80 ? "Veldig bra":v.score>=60 ? "Bra":"Høy belastning").font(.headline)
                 Spacer()
+                Button {withAnimation(reduced ? nil:.easeInOut(duration:0.2)){heat.toggle()}} label:{
+                    Image(systemName:heat ? "chart.bar.fill":"thermometer.medium").frame(width:26,height:24)
+                        .background(.white.opacity(0.12),in:RoundedRectangle(cornerRadius:7))
+                }.help(heat ? "Vis prosessorbruk":"Vis temperaturhistorikk")
                 Button("macOS ↗"){openLink("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")}.font(.caption).foregroundStyle(.mint)
             }
             HStack{
@@ -68,14 +89,18 @@ struct VitalGrid:View {
         VStack(spacing:9){
             summary
             HStack(spacing:9){
-                card(3,"CPU","cpu",.cyan,degree(v.cpuTemp),percent(v.cpu),"\(v.cores.count) kjerner"){
+                card(3,"CPU","cpu",.cyan,heat ? percent(v.cpu):degree(v.cpuTemp),heat ? degree(v.cpuTemp):percent(v.cpu),heat ? "CPU · temperatur":"\(v.cores.count) kjerner"){
+                    if heat {chart(v.cpuHeat,.cyan,110)} else {
                     HStack(alignment:.bottom,spacing:3){
                         ForEach(v.coreUsage.indices,id:\.self){i in
                             RoundedRectangle(cornerRadius:2).fill((i<6 ? Color.cyan:Color.mint).gradient).frame(height:max(2,21*v.coreUsage[i]/100))
                         }
                     }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
+                    }
                 }
-                card(8,"GPU","display",.orange,degree(v.gpuTemp),percent(v.gpu),"Grafikkbelastning"){chart(v.gpuHistory,.orange)}
+                card(8,"GPU","display",.orange,heat ? percent(v.gpu):degree(v.gpuTemp),heat ? degree(v.gpuTemp):percent(v.gpu),heat ? "GPU · temperatur":"Grafikkbelastning"){
+                    chart(heat ? v.gpuHeat:v.gpuHistory,.orange,heat ? 110:100)
+                }
             }
             HStack(spacing:9){
                 card(1,"Minne","memorychip",.yellow,data.memory>0.8 ? "Høyt":"RAM",percent(data.memory*100),bytes(data.ram)+" / "+bytes(Int64(ProcessInfo.processInfo.physicalMemory))){chart(v.ramHistory,.yellow)}

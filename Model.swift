@@ -1,5 +1,6 @@
 import SwiftUI
 @MainActor final class Model:ObservableObject {
+    @Published var availableVersion:String?
     let memoryCare=MemoryCare()
     @Published var modules:Set<Area> = {
         let saved=UserDefaults.standard.array(forKey:"smartModules") as? [Int] ?? []

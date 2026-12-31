@@ -1,0 +1,34 @@
+name: Klar
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust checks
+        run: |
+          rustc --edition 2021 --test Tests/core.rs -o "$RUNNER_TEMP/core-tests"
+          "$RUNNER_TEMP/core-tests"
+          rustc --edition 2021 --cfg klar_helper --test Core/fan.rs -o "$RUNNER_TEMP/fan-tests"
+          "$RUNNER_TEMP/fan-tests"
+          rustc --edition 2021 --test Core/daily.rs -o "$RUNNER_TEMP/daily-tests"
+          "$RUNNER_TEMP/daily-tests"
+      - name: Compile and verify app
+        run: |
+          ./build.command
+          codesign --verify --deep --strict Klar.app
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build WPF and Rust
+        run: ./Windows/Bygg.ps1
+      - name: Run native integration tests
+        run: dotnet run --project WindowsTests/Check.csproj

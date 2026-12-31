@@ -68,9 +68,7 @@ public partial class Main:Window {
         try{Process.Start(new ProcessStartInfo(path,args){UseShellExecute=true});}
         catch(Exception ex){Status.Text=ex.Message;}
     }
-    void Security(object s,RoutedEventArgs e)=>Open("windowsdefender:");
     void Performance(object s,RoutedEventArgs e)=>Open(Path.Combine(Environment.SystemDirectory,"Taskmgr.exe"));
-    void Apps(object s,RoutedEventArgs e)=>Open("ms-settings:appsfeatures");
     void Storage(object s,RoutedEventArgs e)=>Open("ms-settings:storagesense");
     void Home(object s,RoutedEventArgs e){
         if(job!=null||moving)return;

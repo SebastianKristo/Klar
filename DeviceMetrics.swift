@@ -10,6 +10,7 @@ struct DeviceMetrics {
     var cpuTemp = -1.0,gpuTemp = -1.0
     var gpu:Double?,cpu:Double?,ticks:ProcessorSample?
     var disk=[UInt64:UInt64](),readRate:Int64?
+    var cpuHeat=[Double](),gpuHeat=[Double]()
     var gpuHistory=[Double](),cpuHistory=[Double](),ramHistory=[Double](),down=[Double](),up=[Double]()
     var cores=[ProcessorSample](),coreUsage=[Double]()
     var link="Nettverk"
@@ -59,14 +60,21 @@ struct DeviceMetrics {
             if IORegistryEntryGetRegistryEntryID(item,&id)==0,let d=Self.property(item,"Statistics") as? [String:Any],let bytes=d["Bytes (Read)"] as? UInt64 {disk[id]=bytes}
         }
         if let previous,reading.instant>previous.instant {
-            var rate=0.0
+            var rate:Int64=0
+            var matched=false
             for (key,value) in disk {
-                if let prior=old.disk[key],value>=prior {rate+=Double(value-prior)/(reading.instant-previous.instant)}
+                if let prior=old.disk[key],value>=prior {
+                    matched=true
+                    let delta=klar_rate(prior,value,reading.instant-previous.instant)
+                    rate += min(Int64.max-rate,delta)
+                }
             }
-            if !old.disk.isEmpty && !disk.isEmpty && rate<Double(Int64.max){readRate=Int64(rate)}
+            if matched {readRate=rate}
         }
         accessories=Self.devices()
         func series(_ list:[Double],_ n:Double?)->[Double]{guard let n else{return list};return Array(list.suffix(29))+[n]}
+        cpuHeat=series(old.cpuHeat,cpuTemp>=0 ? cpuTemp:nil)
+        gpuHeat=series(old.gpuHeat,gpuTemp>=0 ? gpuTemp:nil)
         gpuHistory=series(old.gpuHistory,gpu);cpuHistory=series(old.cpuHistory,cpu)
         ramHistory=series(old.ramHistory,reading.memory*100)
         down=series(old.down,Double(reading.network.0));up=series(old.up,Double(reading.network.1))

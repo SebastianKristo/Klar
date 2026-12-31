@@ -24,6 +24,7 @@ import QuickLook
 struct Preferences:View {
     @ObservedObject var m:Model
     @AppStorage("checkFiles") var check=false
+    @AppStorage("statusCPU") var statusCPU=false
     @AppStorage("showMenu") var showMenu=true
     @AppStorage("effects") var effects=true
     @AppStorage("volume") var volume=0.27
@@ -38,6 +39,7 @@ struct Preferences:View {
             ExclusionList()
             Toggle("Vis Klar i menylinjen",isOn:$showMenu).onChange(of:showMenu){StatusIcon.current?.apply()}
             if showMenu {
+                Toggle("Vis CPU-bruk ved ikonet",isOn:$statusCPU).onChange(of:statusCPU){StatusIcon.current?.apply()}
                 Button("Vis ikonet på nytt"){StatusIcon.current?.apply(recreate:true)}
                 Text("Hvis macOS skjuler ikonet, kan du også åpne menyen fra skjermsymbolet i Klar.").font(.caption)
             }
@@ -64,7 +66,6 @@ struct MainView:View {
     @State var guide=false
     @State var live=false
     @State var menuVisible=false
-    @State private var availableVersion:String?
     @Environment(\.openWindow) var showWindow
     @Environment(\.openSettings) var showSettings
     var compact:Bool {m.done || m.stage != nil || m.receipt != nil}
@@ -104,7 +105,7 @@ struct MainView:View {
                                 Button{if m.detail != nil {m.detail=nil;m.filter="";m.query=""} else {m.reset(m.area)}}label:{Label(m.detail != nil ? "Oversikt":"Start på nytt",systemImage:"chevron.left")}
                             }
                             Spacer()
-                            if let availableVersion {
+                            if let availableVersion=m.availableVersion {
                                 Button("Oppdater til \(availableVersion)") { showWindow(id:"updates") }
                                     .foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
                                     .background(.blue.opacity(0.75),in:Capsule())
@@ -173,7 +174,7 @@ struct MainView:View {
             guard Bundle.main.bundleIdentifier == "no.local.klar" else { return }
             while !Task.isCancelled {
                 if let r = try? await KlarRelease.latest() {
-                    availableVersion = r.newer ? r.version : nil
+                    m.availableVersion = r.newer ? r.version : nil
                 }
                 do { try await Task.sleep(for:.seconds(21600)) } catch { return }
             }
@@ -181,6 +182,7 @@ struct MainView:View {
         .onAppear{
             let main=showWindow,settings=showSettings
             StatusIcon.showMain={main(id:"main")}
+            StatusIcon.updates={main(id:"updates")}
             StatusIcon.settings={settings()}
             if !seen {guide=true};if watch && m.monitor==nil {m.configureWatch(true)}}
         .sheet(isPresented:$m.reviewing){Review(m:m)}

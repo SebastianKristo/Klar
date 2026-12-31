@@ -6,6 +6,21 @@ using System.Collections.Generic;
 
 namespace KlarWin;
 internal static class Native {
+    [DllImport(Core)] static extern long klar_version_key(byte[] bytes,nuint len);
+    internal static long VersionKey(string? version){
+        if(string.IsNullOrEmpty(version))return -1;
+        var b=System.Text.Encoding.UTF8.GetBytes(version);
+        return klar_version_key(b,(nuint)b.Length);
+    }
+    [DllImport(Core)] internal static extern int klar_health(double cpu,double ram,double disk,uint thermal);
+    [DllImport(Core)] static extern nuint klar_plot(double[] values,nuint count,double limit,[Out] double[] output,nuint size);
+    internal static double[] Plot(IEnumerable<double> series,double limit=100){
+        var input=series.TakeLast(40).ToArray();
+        if(input.Length==0)return Array.Empty<double>();
+        var output=new double[(input.Length-1)*4+1];
+        var count=klar_plot(input,(nuint)input.Length,limit,output,(nuint)output.Length);
+        return count==(nuint)output.Length ? output : Array.Empty<double>();
+    }
     [StructLayout(LayoutKind.Sequential)]
     internal struct MemoryChange { public long Before,After,Delta; }
     [DllImport(Core)] static extern int klar_memory_change(long[] samples,long total,out MemoryChange change);

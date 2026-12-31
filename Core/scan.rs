@@ -195,3 +195,4 @@ fn app_owners(){
 mod smc;
 mod fan_session;
 mod power;
+mod dashboard;

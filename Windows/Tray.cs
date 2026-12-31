@@ -26,6 +26,29 @@ public partial class Main {
     TextBlock health=null!,tip=null!;
     Polyline chart=null!;
     bool memoryChart;
+    TextBlock scoreLabel=null!;
+    readonly Polyline[] traces=new Polyline[6];
+    readonly List<double> diskHistory=new(),batteryHistory=new();
+    static PointCollection Curve(IEnumerable<double> history,double width,double height,double max=100){
+        var y=Native.Plot(history,max);
+        return new PointCollection(y.Select((v,i)=>new Point(width*i/Math.Max(1,y.Length-1),height*(1-v))));
+    }
+    void DrawCards(int battery){
+        if(storage.Total>0)diskHistory.Add(storage.Fraction*100);
+        if(battery>=0)batteryHistory.Add(battery);
+        if(diskHistory.Count>40)diskHistory.RemoveAt(0);
+        if(batteryHistory.Count>40)batteryHistory.RemoveAt(0);
+        traces[0].Points=Curve(diskHistory,135,20);
+        traces[1].Points=Curve(memorySeries,135,20);
+        traces[2].Points=Curve(batteryHistory,135,20);
+        traces[3].Points=Curve(cpuSeries,135,20);
+        var rx=traffic.Select(t=>(double)t.Item1).ToArray();
+        traces[4].Points=Curve(rx,135,20,Math.Max(1,rx.DefaultIfEmpty().Max()));
+        int score=cpuSeries.Count>0 && memorySeries.Count>0 && storage.Total>0 ?
+            Native.klar_health(cpuSeries.Last(),memorySeries.Last(),storage.Fraction*100,0):-1;
+        scoreLabel.Text=score<0?"–":score.ToString();
+        scoreLabel.Foreground=score<0?Brushes.Lavender:score<60?Brushes.LightSalmon:Brushes.Aquamarine;
+    }
     int advice;
     TextBlock activityTitle=null!;
     Button stopTask=null!;
@@ -61,7 +84,7 @@ public partial class Main {
         foreach(var list in new[]{cpuSeries,memorySeries,kernelSeries})if(list.Count>40)list.RemoveRange(0,list.Count-40);
         var history=memoryChart?memorySeries:cpuSeries;
         chart.Stroke=memoryChart?Brushes.Aquamarine:Brushes.Plum;
-        chart.Points=new PointCollection(history.Select((n,i)=>new Point((40-history.Count+i)*8,52-n*.5)));
+        chart.Points=Curve(history,312,52);
         var power=Forms.SystemInformation.PowerStatus;
         var level=power.BatteryLifePercent;
         bool onBattery=power.PowerLineStatus==Forms.PowerLineStatus.Offline;
@@ -111,6 +134,7 @@ public partial class Main {
         advice=Native.klar_advice(free,total,mem.Load/100.0,recent.Recent,recent.Consecutive,onBattery?percent:-1,0);
         health.Text="PC-status   "+new[]{"Normal","Lite plass","Høy minnebruk","Høy CPU-bruk","Lite batteri"}[advice];
         health.Foreground=advice==0?Brushes.Aquamarine:Brushes.Khaki;
+        DrawCards(percent);
         RefreshActivity();
         if(extraMode==2)RefreshSensors();
         if(extraMode>=0)UpdateExtra();else if(expanded){ShowConsumers();UpdateConsumers();}
@@ -145,8 +169,14 @@ public partial class Main {
             b.Click+=(_,_)=>click();parent.Children.Add(b);return b;
         }
         health=new TextBlock{FontWeight=FontWeights.SemiBold,FontSize=18,Margin=new Thickness(12,8,12,15)};
-        box.Children.Add(health);
-        Card(box,"◇   Windows-sikkerhet    ↗",()=>ExitTo(()=>Security(this,e)));
+        diskHistory.Clear();batteryHistory.Clear();
+        var header=new StackPanel{Orientation=Orientation.Horizontal};
+        scoreLabel=new TextBlock{FontSize=31,FontWeight=FontWeights.Bold,Margin=new Thickness(10,0,0,0),ToolTip="Klar-poeng basert på CPU, minne og lagring"};
+        header.Children.Add(scoreLabel);header.Children.Add(health);box.Children.Add(header);
+        if(availableRelease!=null)Card(box,"Oppdater Klar til "+availableRelease,()=>ExitTo(()=>{Restore();CheckKlar(this,e);}));
+        box.Children.Add(new TextBlock{Text=$"{Environment.ProcessorCount} logiske kjerner    ·    Oppetid {TimeSpan.FromMilliseconds(Environment.TickCount64).TotalHours:0} t",
+            Margin=new Thickness(12,0,0,10),Foreground=Brushes.Lavender});
+        Card(box,"◇   Microsoft Defender",()=>ExitTo(()=>Security(this,e)));
         var cards=new Button[6];
         var tiles=new UniformGrid{Columns=2};
         box.Children.Add(tiles);
@@ -162,7 +192,7 @@ public partial class Main {
             networkMode &= show;
             if(networkMode || extraMode>=0){requestId++;previousSample=null;collecting=false;top.Clear();}
             foreach(var i in Enumerable.Range(0,6)){
-                bool selected=extraMode>=0?i==extraMode:networkMode?i==4:i==(memoryChart?1:3);
+                bool selected=show && (extraMode>=0?i==extraMode:networkMode?i==4:i==(memoryChart?1:3));
                 var card=cards[i];
                 if(SystemParameters.ClientAreaAnimation && selected && show){
                     var zoom=new ScaleTransform();
@@ -195,7 +225,7 @@ public partial class Main {
             networkMode=false;
             memoryChart=memory;graphTitle.Text=memory?"Minne i bruk":"CPU-belastning";
             var h=memory?memorySeries:cpuSeries;
-            chart.Points=new PointCollection(h.Select((n,i)=>new Point((40-h.Count+i)*8,52-n*.5)));
+            chart.Points=Curve(h,312,52);
             chart.Stroke=memory?Brushes.Aquamarine:Brushes.Plum;Fade(chart);
             Expand(clicked&&(!expanded||!same));
         }
@@ -209,7 +239,8 @@ public partial class Main {
             ()=>{bool show=!networkMode;extraMode=-1;networkMode=show;Expand(show);},()=>Extra(5)];
         string[] titles=["Lagring","Minne","Batteri","CPU","Nettverk","Enheter"];
         string[] glyphs=["\uEDA2","\uE964","\uE83F","\uE950","\uE701","\uE88E"];
-        for(int i=0;i<6;i++){
+        Brush[] accents=[Brushes.CornflowerBlue,Brushes.Aquamarine,Brushes.LightPink,Brushes.Plum,Brushes.DeepSkyBlue,Brushes.White];
+        foreach(int i in new[]{3,1,0,2,4,5}){
             var content=new StackPanel();
             var row=new StackPanel{Orientation=Orientation.Horizontal};
             var icon=Medal(new[]{6,4,1,8,5,7}[i],glyphs[i],23);
@@ -218,7 +249,21 @@ public partial class Main {
             row.Children.Add(new TextBlock{Text=titles[i],FontSize=14,FontWeight=FontWeights.SemiBold});
             content.Children.Add(row);
             metrics[i]=new TextBlock{Text="Måler …",Opacity=.78,Margin=new Thickness(0,5,0,0),TextWrapping=TextWrapping.Wrap};
-            content.Children.Add(metrics[i]);cards[i]=Card(tiles,content,actions[i]);
+            metrics[i].FontSize=15;metrics[i].FontWeight=FontWeights.SemiBold;metrics[i].Opacity=.95;
+            content.Children.Add(metrics[i]);
+            if(i!=5){
+                traces[i]=new Polyline{Stroke=accents[i],StrokeThickness=1.7,Width=135,Height=22,Margin=new Thickness(0,6,0,0)};
+                content.Children.Add(traces[i]);
+            }
+            cards[i]=Card(tiles,content,actions[i]);
+            cards[i].VerticalContentAlignment=VerticalAlignment.Top;
+            if(SystemParameters.ClientAreaAnimation){
+                var shift=new TranslateTransform();
+                cards[i].RenderTransform=shift;
+                var rise=new DoubleAnimation(9,0,TimeSpan.FromMilliseconds(250)){
+                    BeginTime=TimeSpan.FromMilliseconds(25*tiles.Children.Count),EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
+                shift.BeginAnimation(TranslateTransform.YProperty,rise);
+            }
         }
         box.Children.Add(graphTitle);
         var graph=new Canvas{Width=312,Height=56,Background=new SolidColorBrush(Color.FromArgb(23,255,255,255))};

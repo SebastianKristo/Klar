@@ -12,13 +12,17 @@ struct KlarRelease: Decodable {
     static func latest() async throws -> Self {
         try await validate(read(github,"Klar-Mac.json"))
     }
-    var newer:Bool { version.compare(Self.current,options:.numeric) == .orderedDescending }
+    static func order(_ version:String)->Int64 {
+        let bytes=Array(version.utf8)
+        return klar_version_key(bytes,bytes.count)
+    }
+    var newer:Bool { Self.order(Self.current)>=0 && Self.order(version)>Self.order(Self.current) }
     static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     static let key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED/r8TsPZ2SyBjkkJ/DRSVvGClYD6IoYXQA8e2YO7oe/fIvMiyJ3RGpD1Wqk4tOzRwNCzKYNae9rTs0ImUXa3zw=="
     static func validate(_ data: Data) throws -> Self {
         let r = try JSONDecoder().decode(Self.self,from:data)
         let key = try P256.Signing.PublicKey(derRepresentation:Data(base64Encoded:key)!)
-        guard r.platform == "Klar-Mac", r.version.wholeMatch(of:#/[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}/#) != nil,
+        guard r.platform == "Klar-Mac", order(r.version)>=0,
               let bytes = Data(base64Encoded:r.signature),
               let sig = try? P256.Signing.ECDSASignature(derRepresentation:bytes),
               key.isValidSignature(sig,for:Data("\(r.platform)\n\(r.version)\n\(r.sha256)".utf8))

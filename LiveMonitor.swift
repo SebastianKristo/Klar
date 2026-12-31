@@ -77,7 +77,9 @@ extension View {
     func monitorCard(_ tint:Color)->some View{
         padding(12).frame(maxWidth:.infinity,alignment:.leading)
             .background(.linearGradient(colors:[tint.opacity(0.15),.white.opacity(0.055)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
-            .overlay(RoundedRectangle(cornerRadius:16).stroke(tint.opacity(0.18)))
+            .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(
+                LinearGradient(colors:[.white.opacity(0.24),tint.opacity(0.14),.white.opacity(0.06)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.85)
+                .allowsHitTesting(false))
     }
 }
 struct LiveSheet:View {

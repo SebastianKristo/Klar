@@ -71,6 +71,7 @@ struct MenuContent:View {
     @AppStorage("effects") var effects=true
     @AppStorage("watch") var watch=false
     @AppStorage("klarMetricsHome") private var metricsHome=true
+    @AppStorage("statusCPU") var statusCPU=false
     @State var options=false
     @State var part:Int?
     var narrow=false
@@ -131,6 +132,7 @@ struct MenuContent:View {
     var menuBackground:some View {
         ZStack {
             LinearGradient(colors:[Color(0x251264),Color(0x130a3c),Color(0x02001e)],startPoint:.topLeading,endPoint:.bottomTrailing)
+            RadialGradient(colors:[Color(0x3955e9).opacity(0.23),.clear],center:.topLeading,startRadius:0,endRadius:360)
             RadialGradient(colors:[Color(0x62259e).opacity(0.39),.clear],center:UnitPoint(x:1,y:0.42),startRadius:0,endRadius:445)
         }
     }
@@ -274,8 +276,11 @@ struct MenuContent:View {
     var mainColumn:some View {
             VStack(spacing:7){
                 if metricsHome {
-                    ScrollView {
+                    MeasureViewport {
                         VStack(spacing:9) {
+                            if let version=m.availableVersion {
+                                Button("Oppdater Klar til "+version){openUpdates()}.foregroundStyle(.mint).monitorCard(.mint)
+                            }
                             LiveMonitor(data:data,close:{},embedded:true,select:togglePanel)
                             protection
                             HStack(spacing:9){tile(5);Button("Mac-status"){togglePanel(7)}.monitorCard(.purple)}
@@ -334,6 +339,8 @@ struct MenuContent:View {
                     Spacer();Button("Åpne Klar"){launch()};Spacer()
                     Button{options.toggle();FX.play("tap")}label:{Image(systemName:"gearshape.fill").frame(width:26,height:26).background(.white.opacity(0.14),in:RoundedRectangle(cornerRadius:6))}.popover(isPresented:$options){
                         VStack(alignment:.leading,spacing:14){
+                        Toggle("CPU i menylinjen",isOn:$statusCPU).toggleStyle(.switch).onChange(of:statusCPU){StatusIcon.current?.apply()}
+                        Button("Se etter oppdateringer …"){openUpdates()}
                         Toggle("Lydeffekter",isOn:$effects).toggleStyle(.switch)
                         Button("Innstillinger"){options=false;StatusIcon.current?.dismiss();StatusIcon.settings?();NSApp.activate(ignoringOtherApps:true)}
                         Button("Vis aktivitet"){launch(.history)}
@@ -342,6 +349,10 @@ struct MenuContent:View {
                     }
                 }.padding(.top,4)
             }.frame(width:398).padding(11)
+    }
+    func openUpdates(){
+        options=false;closeMenu();StatusIcon.current?.dismiss()
+        StatusIcon.updates?();NSApp.activate(ignoringOtherApps:true)
     }
     func collect() async {
             let versionTask=Task.detached(priority:.utility){Shield.version}
@@ -367,7 +378,7 @@ struct MenuContent:View {
                     memoryHistory=Array((memoryHistory+[fresh.memory*100]).suffix(40))
                     data=fresh
                 }
-                try? await Task.sleep(for:.seconds(2))
+                try? await Task.sleep(for:.seconds(ProcessInfo.processInfo.isLowPowerModeEnabled ? 4:2))
             } while !Task.isCancelled
     }
     func metric(_ name:String,_ value:String)->some View {
@@ -436,7 +447,7 @@ struct MenuContent:View {
                     if data.networkDetails.isEmpty {Text("Ingen tilgjengelige målinger")}
                     ForEach(Array(data.networkDetails.prefix(2)),id:\.self){Text($0).monospacedDigit()}
                 }.frame(maxWidth:.infinity,alignment:.leading)
-                Text("Wi-Fi og Ethernet måles hvert andre sekund.").opacity(0.72)
+                Text("Wi-Fi og Ethernet måles mens menyen er åpen.").opacity(0.72)
                 Button(testing ? "Måler …":"Test hastighet"){askTest=true}.buttonStyle(.bordered).disabled(testing)
                 .confirmationDialog("Kjøre Apples nettverkstest?",isPresented:$askTest,titleVisibility:.visible){
                     Button("Start test"){testing=true;testResult=""
@@ -465,5 +476,15 @@ struct RequestQuit:View {
             .confirmationDialog("Be "+(app.localizedName ?? "appen")+" om å avslutte?",isPresented:$confirm,titleVisibility:.visible){
                 Button("Avslutt"){if !app.isTerminated {_ = app.terminate()}}
             }message:{Text("Lagre arbeidet ditt først. Klar bruker vanlig avslutning.")}
+    }
+}
+
+// ImageRenderer cannot draw the AppKit scroll view. Render the same content at the top offset for snapshots.
+private struct MeasureViewport<Content:View>:View {
+    @ViewBuilder let content:()->Content
+    var body:some View {
+        if CommandLine.arguments[0].hasSuffix("/check"){
+            content().fixedSize(horizontal:false,vertical:true).frame(height:605,alignment:.top).clipped()
+        } else { ScrollView {content()} }
     }
 }

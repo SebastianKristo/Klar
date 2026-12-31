@@ -1,4 +1,4 @@
-Klar 3.6.1 for 64-biters Windows • testversjon
+Klar 4.0.0 for 64-biters Windows • testversjon
 
 Pakk ut hele ZIP-filen. Behold Klar.exe og klar_core.dll i samme mappe. Start Klar.exe. .NET følger med. Appen er usignert.
 
@@ -23,6 +23,6 @@ Smart pleie skanner Nedlastinger. Mine filer lar deg velge én eller flere mappe
 Velg Duplikater og marker én kopi for å sammenligne navn, plassering og størrelse med originalen. Dobbeltklikk på en fil for å se den i Utforsker. Hold Ctrl for å velge flere filer. Ingen filer er forhåndsvalgt.
 Gå gjennom valgte ber om bekreftelse og sender opptil 20 lokale filer til Windows med forespørsel om å bruke papirkurven. Avbryt hvis Windows varsler om permanent sletting. Flytting i skymapper kan påvirke synkroniserte enheter.
 
-Pilene åpner Windows-sikkerhet eller Innstillinger. Denne utgaven har ikke egen antivirusmotor eller bakgrunnsskanning.
+Beskyttelse leser Defender-status. Programmer søker etter oppdateringer med WinGet når du ber om det. Denne utgaven har ikke egen antivirusmotor eller bakgrunnsskanning.
 
 Tilganger og oppsett lar deg teste lesetilgang til Nedlastinger eller en valgt mappe. Du trenger ikke administrator for å skanne.

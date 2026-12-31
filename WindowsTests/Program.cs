@@ -3,6 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using KlarWin;
+if(Native.VersionKey("4.10.0")<=Native.VersionKey("4.9.99")||Native.VersionKey("4.0.0.exe")!=-1||
+    Native.klar_health(10,20,30,0)!=100 || Native.Plot(new double[]{0,50,100})[4]!=0.5)
+    throw new Exception("dashboard ABI");
 if(Native.Badge(0xff7722,2)[3]!=0 || Native.klar_gauge(10,2)!=2)throw new Exception("shared badges");
 var root=OperatingSystem.IsMacOS()?Directory.CreateDirectory(Path.Combine("/private/tmp",Guid.NewGuid().ToString())):Directory.CreateTempSubdirectory();
 try {

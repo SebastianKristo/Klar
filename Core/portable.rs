@@ -25,3 +25,5 @@ extern "C" {
 #[cfg(windows)]
 #[used]
 static CLEAR: unsafe extern "C" fn(*mut u8, i32, usize) -> *mut u8 = memset;
+mod dashboard;
+mod power;

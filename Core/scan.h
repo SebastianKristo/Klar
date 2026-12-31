@@ -57,3 +57,5 @@ uint32_t klar_gauge(double percent,uint32_t kind);
 double klar_battery_watts(int32_t mv,int32_t ma);
 int32_t klar_health(double cpu,double memory,double disk,uint32_t thermal);
 void klar_temperatures(double *cpu,double *gpu);
+int64_t klar_version_key(const uint8_t *,size_t);
+size_t klar_plot(const double *,size_t,double,double *,size_t);

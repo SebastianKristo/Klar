@@ -6,9 +6,9 @@
 <TextBlock FontWeight="SemiBold" FontSize="24" Margin="15,0,0,26">Klar</TextBlock>
 <Button Click="Home" HorizontalContentAlignment="Left">✦　 Smart pleie</Button>
 <Button Click="Cleanup" HorizontalContentAlignment="Left">◉　 Opprydding</Button>
-<Button Click="Security" HorizontalContentAlignment="Left">◇　 Beskyttelse ↗</Button>
+<Button Click="Security" HorizontalContentAlignment="Left">◇　 Beskyttelse</Button>
 <Button Click="OpenMonitor" HorizontalContentAlignment="Left">ϟ　 Ytelse</Button>
-<Button Click="Apps" HorizontalContentAlignment="Left">▦　 Programmer ↗</Button>
+<Button Click="Apps" HorizontalContentAlignment="Left">▦　 Programmer</Button>
 <Button Click="Choose" HorizontalContentAlignment="Left">▱　 Mine filer</Button>
 <Button Click="Lens" HorizontalContentAlignment="Left">◌　 Plasslinse</Button>
 <Button Click="Storage" HorizontalContentAlignment="Left">◎　 Lagring ↗</Button>

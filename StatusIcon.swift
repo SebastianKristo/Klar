@@ -21,6 +21,8 @@ private final class StatusPanel:NSPanel {
     private(set) var item:NSStatusItem?
     private var popup:StatusPanel?
     static var showMain:(()->Void)?
+    static var updates:(()->Void)?
+    private var cpuTask:Task<Void,Never>?
     static var settings:(()->Void)?
     static weak var current:StatusIcon?
 
@@ -35,6 +37,7 @@ private final class StatusPanel:NSPanel {
         if item == nil || item?.isVisible == false {apply()}
     }
     func apply(recreate:Bool=false,enabled:Bool=UserDefaults.standard.object(forKey:"showMenu") as? Bool ?? true){
+        cpuTask?.cancel();cpuTask=nil
         if !enabled || recreate {
             dismiss()
             if let item {NSStatusBar.system.removeStatusItem(item);self.item=nil}
@@ -56,7 +59,25 @@ private final class StatusPanel:NSPanel {
             return true
         }
         image.isTemplate=true
-        button.image=image;button.imagePosition = .imageOnly
+        let show=UserDefaults.standard.bool(forKey:"statusCPU")
+        item.length=show ? NSStatusItem.variableLength:NSStatusItem.squareLength
+        button.image=image
+        button.imagePosition=show ? .imageLeading:.imageOnly
+        button.title=show ? " – %":""
+        if show {
+            button.font = .monospacedDigitSystemFont(ofSize:11,weight:.medium)
+            cpuTask=Task { @MainActor [weak button] in
+                var previous=ProcessorSample.read()
+                while !Task.isCancelled,button != nil {
+                    do {try await Task.sleep(for:.seconds(ProcessInfo.processInfo.isLowPowerModeEnabled ? 8:3))} catch {return}
+                    let current=ProcessorSample.read()
+                    if let previous,let load=current?.load(since:previous) {
+                        button?.title=" \(Int(load.busy.rounded())) %"
+                    }
+                    previous=current
+                }
+            }
+        }
         button.toolTip="Klar";button.setAccessibilityLabel("Klar")
         button.target=self;button.action=#selector(toggle)
     }

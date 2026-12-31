@@ -1,8 +1,16 @@
-# Klar 3.6.0 for Mac og 3.6.1 for Windows
+# Klar 4.0.0 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.0
+
+På Mac kan du slå på CPU-tallet ved menylinjeikonet i Innstillinger. Termometeret i målevisningen bytter mellom belastning og temperaturhistorikk. Grafene viser de siste 30 målingene mens oversikten er åpen. I spareblussmodus oppdateres hurtigmenyen sjeldnere. Velg tannhjulet for å se etter oppdateringer.
+
+På Windows viser hurtigmenyen helsescore og grafer. Velg Beskyttelse for å lese status fra Microsoft Defender. Velg Programmer for å søke etter oppdateringer med WinGet. Søket installerer ingenting. Begge verktøy krever at Windows-komponenten er tilgjengelig.
+
+Rust-kjernen kontrollerer versjonsrekkefølgen og beregner grafer og helsescore. Windows-scoren inkluderer ikke temperatur. SwiftUI og WPF håndterer fortsatt brukergrensesnitt, og deler av filbehandling og installasjon er plattformspesifikke. GitHub Actions bygger begge appene og tester Rust og Windows-grensesnittet. Signering og utgivelse gjøres separat.
 
 ## Oppdateringer
 

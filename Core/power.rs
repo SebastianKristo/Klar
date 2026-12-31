@@ -18,8 +18,7 @@ pub extern "C" fn klar_health(cpu: f64, memory: f64, disk: f64, thermal: u32) ->
     }
     let load =
         (cpu - 45.).max(0.) * 0.35 + (memory - 65.).max(0.) * 0.7 + (disk - 80.).max(0.) * 1.35;
-    (100. - load - [0., 5., 20., 35.][thermal.min(3) as usize])
-        .round()
+    (100.5 - load - [0., 5., 20., 35.][thermal.min(3) as usize])
         .max(0.) as i32
 }
 #[test]

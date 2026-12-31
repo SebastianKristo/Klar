@@ -16,7 +16,7 @@ record KlarRelease(string platform,string version,string sha256,string signature
         var r=JsonSerializer.Deserialize<KlarRelease>(bytes);
         using var signer=ECDsa.Create();
         signer.ImportSubjectPublicKeyInfo(Convert.FromBase64String(Key),out _);
-        if(r==null || r.platform!=Name || !Version.TryParse(r.version,out var v) || v.Build<0 || v.Revision!=-1 ||
+        if(r==null || r.platform!=Name || Native.VersionKey(r.version)<0 ||
            !signer.VerifyData(Encoding.UTF8.GetBytes($"{Name}\n{r.version}\n{r.sha256}"),
                 Convert.FromBase64String(r.signature),HashAlgorithmName.SHA256,DSASignatureFormat.Rfc3279DerSequence))
             throw new InvalidDataException("Ugyldig oppdateringssignatur.");
