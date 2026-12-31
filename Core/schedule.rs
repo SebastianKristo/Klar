@@ -98,3 +98,22 @@ fn due_batch_matches_stable_sort() {
         assert_eq!(result[n], u32::MAX);
     }
 }
+
+// Small-file batches spend much of their time opening files. On Windows use
+// up to one reader per logical core for these batches, retaining the normal
+// CPU reserve as soon as a heavier item is queued.
+#[no_mangle]
+pub extern "C" fn klar_batch_workers(cores: u32, files: u32, largest_cost: u64) -> u32 {
+    if largest_cost > 0 && largest_cost < 65536 && files >= 128 {
+        return cores.clamp(1, 8).min(files);
+    }
+    super::guard::klar_av_parallelism(cores, files)
+}
+#[test]
+fn small_batches_keep_the_cpu_reserve() {
+    assert_eq!(klar_batch_workers(4, 2048, 128), 4);
+    assert_eq!(klar_batch_workers(4, 2048, 65536), 2);
+    assert_eq!(klar_batch_workers(4, 48, 128), 2);
+    assert_eq!(klar_batch_workers(32, 2048, 128), 8);
+    assert_eq!(klar_batch_workers(4, 0, 0), 0);
+}

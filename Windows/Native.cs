@@ -7,6 +7,7 @@ using System.Collections.Generic;
 namespace KlarWin;
 internal static class Native {
     [DllImport(Core)] static extern nuint klar_due_batch(double[] deadlines,nuint n,double now,[Out] uint[] result,nuint capacity);
+    [DllImport(Core)] internal static extern uint klar_batch_workers(uint cores,uint files,ulong largestCost);
     [DllImport(Core)] static extern ulong klar_scan_cost(byte[] name,nuint length,ulong bytes);
     internal static uint[] Due(double[] deadlines,long now){
         if(deadlines.Length==0)return Array.Empty<uint>();
