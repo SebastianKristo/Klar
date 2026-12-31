@@ -13,7 +13,10 @@ enum Shield {
         guard let bin=Utility.binary("clamscan") else{duringScan();return ("ClamAV mangler",[])}
         var ran=false
         progress("ClamAV • "+folder.lastPathComponent)
-        if let report=ResidentAV.shared.scan([folder],during:{ran=true;duringScan()}) {
+        if let report=ResidentAV.shared.scan([folder],during:{
+            ran=true;duringScan()
+            progress("ClamAV • "+folder.lastPathComponent)
+        }) {
             return (report.summary,report.findings)
         }
         if Task.isCancelled {return ("Avbrutt",[])}

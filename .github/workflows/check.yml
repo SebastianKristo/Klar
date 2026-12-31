@@ -65,5 +65,7 @@ jobs:
           if (!$lib) { throw 'ClamAV library missing' }
           Copy-Item Tests/VirusTime.cs WindowsTests/Program.cs -Force
           dotnet clean WindowsTests/Check.csproj -c Release
+          $env:CVD_CERTS_DIR = Join-Path $lib.DirectoryName certs
+          if (!(Test-Path "$env:CVD_CERTS_DIR/clamav.crt")) { throw 'ClamAV certificate missing' }
           dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName
           if ($LASTEXITCODE) { throw 'ClamAV test failed' }

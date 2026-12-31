@@ -30,6 +30,12 @@ struct Entry:Identifiable {
         let protected = editable ? ProtectedPaths.paths : []
         allowed=editable && (protected.isEmpty || !ProtectedPaths.covers(u.standardizedFileURL.path,paths:protected)) && a?[.type] as? FileAttributeType != .typeSymbolicLink && modified != nil
     }
+    var bulkEligible:Bool {
+        guard allowed else{return false}
+        return url.path.utf8CString.withUnsafeBytes { buffer in
+            !klar_review_only(buffer.bindMemory(to:UInt8.self).baseAddress,buffer.count-1)
+        }
+    }
     func validate(isolating:Bool=false) throws {
         let current=Entry(URL(fileURLWithPath:url.path),group,size,"",true)
         guard identity != nil,(allowed || (isolating && group=="ClamAV-funn")),current.allowed,modified==current.modified,identity==current.identity,

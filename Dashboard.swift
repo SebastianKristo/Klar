@@ -113,12 +113,12 @@ struct SummaryTile:View {
                 Glass(a:a).scaleEffect(m.done ? 0.56:0.45).frame(width:150,height:130).offset(x:37,y: -18)
                 VStack(alignment:.leading,spacing:9){
                     HStack(spacing:7){
-                        if m.done && list.contains(where:{$0.allowed}){
-                            let urls=Set(list.filter(\.allowed).map(\.url))
+                        if m.done && list.contains(where:{$0.bulkEligible}){
+                            let urls=Set(list.filter(\.bulkEligible).map(\.url))
                             Button{
                                 if urls.isSubset(of:m.selected) {m.selected.subtract(urls)} else {m.selected.formUnion(urls)}
                             }label:{Image(systemName:urls.isSubset(of:m.selected) ? "checkmark.square.fill":"square").font(.title3)}
-                                .buttonStyle(.plain).help("Velg eller fjern alle redigerbare treff i "+a.title)
+                                .buttonStyle(.plain).help("Velg eller fjern anbefalte treff i "+a.title)
                         }
                         Text(a.title).fontWeight(.semibold).opacity(0.88)
                     }

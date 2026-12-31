@@ -118,9 +118,11 @@ internal static class Antivirus {
             for(int attempt=0;attempt<2;attempt++){
                 if(worker==null||worker.HasExited){
                     Stop();
-                    worker=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--klar-av-worker"){
+                    var config=new ProcessStartInfo(Environment.ProcessPath!,"--klar-av-worker"){
                         CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true
-                    })??throw new IOException();
+                    };
+                    config.Environment["CVD_CERTS_DIR"]=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV","certs");
+                    worker=Process.Start(config)??throw new IOException();
                 }
                 await worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(folder));
                 var line=await worker.StandardOutput.ReadLineAsync(token);
