@@ -31,11 +31,11 @@ public static class Scan {
             if((d.Attributes & FileAttributes.ReparsePoint)!=0)return false;
         return true;
     }
-    static string Digest(Finding f,CancellationToken token){
+    static string Digest(Finding f,CancellationToken token,byte[]? workspace=null){
         if(!f.Unchanged())throw new IOException();
-        using var stream=new FileStream(f.Path,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
+        using var stream=new FileStream(f.Path,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer=new byte[131072];
+        byte[] buffer=workspace??new byte[131072];
         int read;
         while((read=stream.Read(buffer))!=0){
             token.ThrowIfCancellationRequested();
@@ -96,6 +96,7 @@ public static class Scan {
     public static Report Run(string root,bool tempOnly,CancellationToken token,Action<int> progress,bool sizesOnly=false,string[]? additional=null,Action<int,int>? comparing=null,Func<Finding,byte[]?>? thumbnail=null,Action<int,int>? photoProgress=null){
         token.ThrowIfCancellationRequested();
         var now=DateTime.UtcNow;
+        var cutoff=now.AddDays(-7);
         var stack=new Stack<DirectoryInfo>(Roots(new[]{root}.Concat(additional??[])).Select(x=>new DirectoryInfo(x)));
         var files=new List<Finding>();int skipped=0,count=0;
         while(stack.TryPop(out var dir)){
@@ -110,7 +111,7 @@ public static class Scan {
                         var f=(FileInfo)item;
                         if(++count%100==0)progress(count);
                         var date=f.LastWriteTimeUtc;
-                        if(tempOnly && date>DateTime.UtcNow.AddDays(-7))continue;
+                        if(tempOnly && date>cutoff)continue;
                         var group=tempOnly?"Eldre midlertidige filer":Native.Category(f,now);
                         files.Add(new Finding(f.FullName,f.Length,date,group));
                     }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
@@ -123,6 +124,7 @@ public static class Scan {
             var groups=Native.Groups(files).ToArray();
             int candidatesCount=groups.Sum(g=>g.Count);
             comparing?.Invoke(0,candidatesCount);
+            byte[]? workspace=null;
             foreach(var batch in groups){
                 var candidates=new Dictionary<string,List<Finding>>();
                 foreach(var id in batch){
@@ -138,7 +140,7 @@ public static class Scan {
                 foreach(var f in candidates.Values.Where(g=>g.Count>1).SelectMany(g=>g).OrderBy(x=>x.Path,StringComparer.Ordinal)){
                     token.ThrowIfCancellationRequested();
                     try{
-                        string hash=Digest(f,token);
+                        string hash=Digest(f,token,workspace??=new byte[131072]);
                         if(seen.TryGetValue(hash,out var first))files.Add(f with{Group="Duplikater",Original=first});
                         else seen[hash]=f.Path;
                     }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}

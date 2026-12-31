@@ -1,4 +1,4 @@
-# Klar 4.1.0 for Mac og Windows
+# Klar 4.1.1 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 

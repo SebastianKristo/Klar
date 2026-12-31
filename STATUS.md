@@ -1,8 +1,12 @@
-# Klar 4.1.0 for Mac og Windows
+# Klar 4.1.1 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.1.1
+
+Duplikatsøk hopper over unødvendige sorteringsrunder i Rust. Mac gjenbruker filstier under sortering, og Windows gjenbruker lesebufferen. Full sammenligning med SHA-256 er beholdt. Tests/group-speed.command sammenligner bare grupperingen på 500 000 syntetiske filstørrelser med v4.1.0.
 
 ## Nytt i 4.1
 

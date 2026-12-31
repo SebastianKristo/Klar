@@ -19,15 +19,32 @@ pub unsafe extern "C" fn klar_groups(
     let order = core::slice::from_raw_parts_mut(order, count);
     let temp = core::slice::from_raw_parts_mut(temp, count);
     let mut n = 0;
+    let mut varying = 0i64;
+    let mut first = 0;
     for (i, &size) in sizes.iter().enumerate() {
         if size > 0 {
+            if n == 0 {
+                first = size;
+            }
+            varying |= first ^ size;
             order[n] = i as u32;
             n += 1
         }
     }
+    if n < 2 {
+        return 0;
+    }
+    if varying == 0 {
+        return n;
+    }
+    let mut in_order = true;
     let mut buckets = [0u32; 256];
     for shift in (0..64).step_by(8) {
-        let (src, dst) = if shift % 16 == 0 {
+        // A constant byte is an identity permutation in a stable radix sort.
+        if (varying >> shift) & 255 == 0 {
+            continue;
+        }
+        let (src, dst) = if in_order {
             (&order[..n], &mut temp[..n])
         } else {
             (&temp[..n], &mut order[..n])
@@ -47,20 +64,22 @@ pub unsafe extern "C" fn klar_groups(
             dst[*pos as usize] = i;
             *pos += 1;
         }
+        in_order = !in_order;
         for b in &mut buckets {
             *b = 0;
         }
     }
+    let id = |i: usize, sorted: &[u32]| if in_order { sorted[i] } else { temp[i] };
     let mut written = 0;
     let mut start = 0;
     while start < n {
         let mut end = start + 1;
-        while end < n && sizes[order[start] as usize] == sizes[order[end] as usize] {
+        while end < n && sizes[id(start, order) as usize] == sizes[id(end, order) as usize] {
             end += 1;
         }
         if end - start > 1 {
             for j in start..end {
-                order[written] = order[j];
+                order[written] = id(j, order);
                 written += 1;
             }
         }
@@ -140,5 +159,30 @@ fn groups() {
             .collect();
         let len = unsafe { klar_groups(sizes.as_ptr(), n, ids.as_mut_ptr(), scratch.as_mut_ptr()) };
         assert_eq!(ids[..len], expected);
+    }
+}
+
+#[test]
+fn sparse_radix_passes() {
+    for mask in 0u64..256 {
+        let mut v = 1i64;
+        for byte in 0..8 {
+            if mask & (1 << byte) != 0 {
+                v |= 2 << (byte * 8);
+            }
+        }
+        let sizes = [v, 1, 0, v, -1, 1, 99];
+        let mut ids = [0; 7];
+        let mut tmp = [0; 7];
+        let n = unsafe {
+            klar_groups(
+                sizes.as_ptr(),
+                sizes.len(),
+                ids.as_mut_ptr(),
+                tmp.as_mut_ptr(),
+            )
+        };
+        let expected = if v == 1 { [0, 1, 3, 5] } else { [1, 5, 0, 3] };
+        assert_eq!(ids[..n], expected);
     }
 }

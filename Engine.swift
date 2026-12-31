@@ -170,6 +170,7 @@ final class Scanner {
         guard let index=klar_index_create() else {skipped+=1;return}
         defer {klar_index_free(index)}
         var files=[(url:URL,size:Int64)]()
+        let downloadsPrefix=home.appendingPathComponent("Downloads").path+"/"
         let roots=mode == .files ? [root]+additionalRoots:[root]
         for base in roots {
         if Task.isCancelled {return}
@@ -185,14 +186,15 @@ final class Scanner {
                 if type==4{rows.append(Entry(u,"Installasjonsfiler",n,"",true))}
                 if mode == .apps {return}
             }
+            let path=u.path
             if mode == .files {
-                if u.path.hasPrefix(home.appendingPathComponent("Downloads").path+"/"),let name=Self.downloadAgent(u) {
+                if path.hasPrefix(downloadsPrefix),let name=Self.downloadAgent(u) {
                     rows.append(Entry(u,"Lastet ned med "+name,n,"Kilde fra filmetadata",true))
                 }
                 let g=["Andre filer","Store filer","Gamle filer","Lokale KI-modeller","Installasjonsfiler"][Int(type)]
                 rows.append(Entry(u,g,n,v.contentModificationDate?.formatted(date:.abbreviated,time:.omitted) ?? "",true))
             }
-            if v.isUbiquitousItem==true || u.path.contains("/Library/CloudStorage/") || u.path.contains("/Library/Mobile Documents/") {return}
+            if v.isUbiquitousItem==true || path.contains("/Library/CloudStorage/") || path.contains("/Library/Mobile Documents/") {return}
             let id=Int64(files.count)
             files.append((u,n))
             if mode == .files,["jpg","jpeg","heic","png","webp","tiff","avif"].contains(ext),
@@ -220,7 +222,15 @@ final class Scanner {
         }
         if Task.isCancelled {return}
         var seen=[SHA256.Digest:URL]()
-        for id in candidates.sorted(by:{files[$0].url.path<files[$1].url.path}) {
+        // Decode each candidate URL once, preserving the original selection order.
+        var keyed=[(id:Int,path:String)]()
+        keyed.reserveCapacity(candidates.count)
+        for id in candidates {
+            if Task.isCancelled {return}
+            keyed.append((id,files[id].url.path))
+        }
+        keyed.sort { $0.path < $1.path }
+        for (id,_) in keyed {
             if Task.isCancelled{return}
             let (u,n)=files[id]
             report(u)
