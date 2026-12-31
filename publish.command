@@ -1,7 +1,13 @@
 #!/bin/zsh
 set -euo pipefail
 cd "$(dirname "$0")"
-version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+version=$(python3 - <<'PYVERSION'
+import plistlib,xml.etree.ElementTree as ET
+mac=plistlib.load(open("Info.plist","rb"))["CFBundleShortVersionString"]
+windows=ET.parse("Windows/Klar.csproj").findtext(".//Version")
+print(max([mac,windows],key=lambda v: tuple(map(int,v.split(".")))))
+PYVERSION
+)
 tag="v$version"
 repo=SebastianKristo/Klar
 [[ "$1" == "--publish-$tag" ]]

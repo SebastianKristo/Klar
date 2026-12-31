@@ -1,4 +1,4 @@
-# Klar 3.6.0
+# Klar 3.6.0 for Mac og 3.6.1 for Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
@@ -14,7 +14,7 @@ Mac-menyen viser nå målinger i to kolonner. Rull ned til toppapper og strømko
 
 På Mac bruker du Swift, Rust og ./build.command. På Windows bruker du .NET 10, Rust med x86_64-pc-windows-msvc og Windows/Bygg.ps1. Oppdateringsnøkkelen følger ikke med kildekoden. Egne distribusjoner må bruke eget nøkkelpar og egen GitHub-adresse i begge klientene.
 
-Utgiver må øke versjonen i Info.plist og Windows/Klar.csproj til samme treledde nummer, bygge begge ZIP-filene i mappen over Klar og kjøre ./sign-updates.command. Hold signeringsnøkkelen i ~/Library/Application Support/KlarRelease/signing.pem privat og ta en sikkerhetskopi separat. Del kun pakkene og JSON-filene. Signaturen gjelder oppdateringskanalen. Den erstatter ikke Apple-notarisering eller Windows Authenticode.
+Utgiver må øke versjonen i Info.plist og Windows/Klar.csproj til treledde versjonsnumre for plattformene som endres, bygge begge ZIP-filene i mappen over Klar og kjøre ./sign-updates.command. Hold signeringsnøkkelen i ~/Library/Application Support/KlarRelease/signing.pem privat og ta en sikkerhetskopi separat. Del kun pakkene og JSON-filene. Signaturen gjelder oppdateringskanalen. Den erstatter ikke Apple-notarisering eller Windows Authenticode.
 
 ## Mac 3.4
 
