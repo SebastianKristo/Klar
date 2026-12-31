@@ -191,12 +191,12 @@ struct LiquidLight:View {
             Ellipse().fill(.radialGradient(colors:[tint.opacity(0.42),.clear],center:.center,startRadius:0,endRadius:175))
                 .frame(width:360,height:330).offset(x:position*26,y:14)
             ForEach(0..<16,id:\.self){i in
-                let angle=Double(i)*2.4
+                let angle=CGFloat(i)*2.4
                 let r=CGFloat(145+i%5*8)
                 let d=CGFloat(2+i%3)
                 Circle().fill(.white.opacity(0.34)).frame(width:d,height:d)
                     .offset(x:cos(angle)*r,y:sin(angle)*r*0.8)
-            }.rotationEffect(.degrees(position*13))
+            }.rotationEffect(.degrees(Double(position)*13))
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
