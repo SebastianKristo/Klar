@@ -80,7 +80,7 @@ public partial class Main {
             all.Click+=(_,_)=>SetGuard(true,all.IsChecked);
             stack.Children.Add(toggle);stack.Children.Add(all);stack.Children.Add(removable);stack.Children.Add(status);
             var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-            refresh.Tick+=(_,_)=>status.Text=guardStatus+"\n"+defenderStatus;
+            refresh.Tick+=(_,_)=>status.Text=Antivirus.LoadStatus+"\n"+guardStatus+"\n"+defenderStatus;
             refresh.Start();
             window.Closed+=(_,_)=>refresh.Stop();
             window.Loaded+=(_,_)=>query.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

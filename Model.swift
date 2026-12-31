@@ -147,12 +147,15 @@ import SwiftUI
         job=nil;token=UUID();rows=engine.rows;antivirus=engine.antivirus;if !antivirus.isEmpty {record(antivirus);log(antivirus)};denied=engine.denied.sorted();retryTarget=target;skipped=engine.skipped;stage=nil;done=true;filter=target
         log(area.title+" • \(rows.count) oppføringer • \(skipped) hoppet over • "+String(format:"%.2f s",elapsed))
     }
-    func trash(){
-        guard selectedOriginals.isEmpty else{return}
+    var cleanupPlan:[Entry] {
         // One URL may also appear under a size or date category.
         var copies=[URL:Entry]()
         for e in rows where e.original != nil {copies[e.url]=e}
-        let items=picked.map{copies[$0.url] ?? $0}
+        return picked.map{copies[$0.url] ?? $0}
+    }
+    func trash(){
+        guard selectedOriginals.isEmpty else{return}
+        let items=cleanupPlan
         guard !moving,!items.isEmpty else{return}
         moveQueue=items
         moving=true;moved=0;stopAfterItem=false

@@ -52,9 +52,10 @@ import SwiftUI
         print("OK • changed original and selection protection")
         let e=Entry(s.rows[0].url,"Test",5,"",true)
         precondition(e.allowed && !e.cloudPathIsSafe && !e.evictable && !e.downloadable)
-        try e.validate()
+        try e.preflight()
+        precondition(fm.fileExists(atPath:e.url.path))
         try Data("new contents".utf8).write(to:e.url,options:.atomic)
-        do {try e.validate();fatalError("Replacement accepted")} catch {}
+        do {try e.preflight();fatalError("Replacement accepted")} catch {}
         print("OK • duplicates, size, symlink, replaced file")
         let bench=root.appendingPathComponent("benk")
         try fm.createDirectory(at:bench,withIntermediateDirectories:true)

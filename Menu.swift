@@ -151,7 +151,9 @@ struct MenuContent:View {
             VStack(alignment:.leading,spacing:7){
                 HStack{
                     Image(systemName:watch && m.watchStatus.hasPrefix("Overvåker") ? "checkmark.shield.fill":"shield.fill").font(.title2).foregroundStyle(watch && m.watchStatus.hasPrefix("Overvåker") ? Color.mint:Color(0xcdbbf2))
-                    Text("Beskyttelse med ClamAV").fontWeight(.semibold)
+                    TimelineView(.periodic(from:.now,by:1)) { _ in
+                        Text(ResidentAV.loadStatus).fontWeight(.semibold).lineLimit(1)
+                    }.help("ClamAV • Status for virusdatabasen")
                     Spacer()
                     Text(version.components(separatedBy:"·").last ?? version).font(.caption).opacity(0.76)
                 }

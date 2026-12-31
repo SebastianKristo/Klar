@@ -4,6 +4,12 @@
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
 
+## Endringer i kildekoden etter testutgaven
+
+I menylinjen på Mac og systemstatusfeltet på Windows vises motorstatus separat fra overvåkingen. I oppryddingen kontrollerer **Prøvekjør** de valgte filene uten å flytte dem. Kontrollen gjentas før hver flytting. Tilgang og filinnhold kan endre seg underveis.
+
+Se [kontroll før publisering](RELEASE.md) for bygging, signering og målinger.
+
 ## Nytt i 4.11.0
 
 - Når du har aktivert virussøk på Mac, kan Klar laste inn signaturene når hovedvinduet åpnes. Filovervåking kan også starte motoren. På Windows starter forberedelsen når du åpner Beskyttelse med lokal ClamAV-database. Dette bruker CPU og minne før skanningen. Rust vurderer minnetrykket hvert minutt. En ledig motor avsluttes normalt etter 15 minutter, etter 5 minutter ved kritisk minnetrykk eller etter opptil én time med aktivert overvåking eller virussøk på Mac og god plass i minnet.
@@ -78,7 +84,7 @@ Rust klassifiserer filhendelser på begge plattformer. Det inkluderer skript, in
 
 ## Antivirusmotor fra 4.2.0
 
-Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og den enkle nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport og avsluttes etter 5–60 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
+Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og den enkle nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport. Ved lavt minnepress kan Klar holde én motor lastet mens overvåking er aktiv (også ved automatisk filkontroll på Mac). Ellers avsluttes inaktive motorer etter 5–15 minutter. Når Klar avsluttes helt, stopper motorene. «Motor lastet» betyr at databasen er lastet. Overvåking etter lagring har egen status og blokkerer ikke kjøring. Den daglige Mac-jobben bruker fortsatt clamscan.
 
 Krever lokal ClamAV 1.4 eller 1.5 med oppdatert database. På Mac brukes Homebrew under /opt/homebrew eller /usr/local, med clamscan som reserve. Windows leter etter libclamav.dll eller clamav.dll og mappen database i Program Files\\ClamAV. Windows-pakken inneholder ikke ClamAV eller signaturfiler.
 

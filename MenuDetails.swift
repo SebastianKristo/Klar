@@ -54,6 +54,9 @@ struct GuardPanel:View {
             Glass(a:.guarding).scaleEffect(0.53).frame(maxWidth:.infinity).frame(height:148)
                 .overlay{if m.watchStatus.hasPrefix("Skanner"){ScanSweep().scaleEffect(0.52)}}
             Text(version).font(.headline).frame(maxWidth:.infinity)
+            TimelineView(.periodic(from:.now,by:1)) { _ in
+                status("ClamAV",ResidentAV.loadStatus,"shield")
+            }
             status("Mappekontroll",m.watchStatus,"folder.badge.gearshape")
             status("Siste kontroll",m.lastCheck,"clock")
             status("Daglig skanning",report ?? "Ingen rapport fra bakgrunnsjobben ennå.","calendar")

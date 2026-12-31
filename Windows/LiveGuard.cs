@@ -29,6 +29,7 @@ public partial class Main {
             if(external==false)File.Delete(ExternalPath);
             File.WriteAllText(GuardPath,"1");
             Antivirus.Monitoring=true;
+            _=Task.Run(Antivirus.Prepare);
             guardJob=new();
             _=WatchVolumes(guardJob.Token);
         }catch(Exception ex){guardStatus=ex.Message;}

@@ -14,6 +14,8 @@ enum Utility {static func binary(_ name:String)->String? {"/opt/homebrew/bin/"+n
     let r=(i==0 ? ResidentAV.live:ResidentAV.shared).scan([file])!
     print(r.summary);fflush(stdout);precondition(r.cached==n && r.files==1-n && r.skipped==0 && r.links==4*n)
   }
+  for _ in 0..<100 where ResidentAV.loadStatus != "Motor lastet" {Thread.sleep(forTimeInterval:0.01)}
+  precondition(ResidentAV.loadStatus=="Motor lastet")
   precondition(ResidentAV.live.scan([file])?.cached==1)
   precondition(ResidentAV.live.scan([file])?.skipped==1)
   precondition(ResidentAV.live.scan([file])?.local.status==2)

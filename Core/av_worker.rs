@@ -253,7 +253,13 @@ fn main() -> io::Result<()> {
         Some("/usr/local") => "/usr/local",
         _ => return Ok(()),
     };
-    let lib = CString::new(format!("{base}/lib/libclamav.12.dylib"))?;
+    // Distribution builds use the signed libraries inside the app.
+    // Never fall back to a system copy if the bundled engine is broken.
+    let lib = if cfg!(klar_distribution) {
+        CString::new("@executable_path/../Frameworks/libclamav.12.dylib")?
+    } else {
+        CString::new(format!("{base}/lib/libclamav.12.dylib"))?
+    };
     let db = PathBuf::from(format!("{base}/var/lib/clamav"));
     let generation = db_stamp(&db)?;
     let engine = unsafe {
@@ -301,6 +307,11 @@ fn main() -> io::Result<()> {
             table: Mutex::new(vec![0; av::SLOTS * 33]),
         }
     };
+    // Out-of-band signal. Never mix diagnostics with scan verdicts.
+    if std::env::var_os("KLAR_READY_SIGNAL").is_some() {
+        if generation != db_stamp(&db)? { return Ok(()); }
+        eprintln!("KLAR_AV_READY");
+    }
     for line in io::stdin().lock().lines() {
         let line = line?;
         if generation != db_stamp(&db)? {

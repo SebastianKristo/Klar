@@ -51,7 +51,7 @@ internal sealed class VirusEngine {
         string[] names=["cl_init","cl_engine_new","cl_load","cl_engine_compile","cl_retver","cl_engine_set_num","cl_engine_free","cl_scanfile"];
         api=names.Select(n=>NativeLibrary.GetExport(lib,n)).ToArray();
         engine=klar_av_open(api,db);
-        if(engine==IntPtr.Zero)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
+        if(engine==IntPtr.Zero||Stamp()!=generation)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
     }
     sealed class CopyState {internal bool Clean;}
     int Check(FileInfo f,List<string> threats,IncrementalHash sha,byte[] buffer,
@@ -156,6 +156,9 @@ internal sealed class VirusEngine {
 
 internal sealed class Antivirus {
     static readonly Antivirus foreground=new(), background=new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Process,bool> engines=new();
+    internal static string LoadStatus=>engines.Values.Contains(true)?"ClamAV • Motor lastet":
+        engines.IsEmpty?"ClamAV • Motor ikke lastet":"ClamAV • Laster virusdatabase …";
     Process? worker;
     readonly SemaphoreSlim gate=new(1);
     readonly Timer idle;
@@ -180,7 +183,8 @@ internal sealed class Antivirus {
                 (double)memory.MemoryLoadBytes/memory.HighMemoryLoadThresholdBytes : 0;
             uint pressure=ratio>=1?2u:ratio>0 && ratio<0.8?0u:1u;
             var age=(ulong)Math.Max(0,Environment.TickCount64-inactiveSince)/1000;
-            uint seconds=Native.klar_av_idle_seconds(age,pressure,Monitoring?1u:0u);
+            bool keepWarm=Monitoring && (ReferenceEquals(this,background)||engines.Count==1);
+            uint seconds=Native.klar_av_idle_seconds(age,pressure,keepWarm?1u:0u);
             if(seconds==0)Stop();
             else idle.Change(TimeSpan.FromSeconds(seconds),Timeout.InfiniteTimeSpan);
         }finally{gate.Release();}
@@ -192,6 +196,7 @@ internal sealed class Antivirus {
             var db=Path.Combine(root,"database");
             if(dll==null||!Directory.Exists(db))throw new IOException("Installer ClamAV i Program Files og oppdater database-mappen med FreshClam.");
             var av=new VirusEngine(dll,db);
+            Console.Error.WriteLine("KLAR_AV_READY");
             while(Console.ReadLine() is string line){
                 var result=line.StartsWith("[",StringComparison.Ordinal)
                     ?av.Run(JsonSerializer.Deserialize<string[]>(line)??throw new IOException(),true)
@@ -203,16 +208,27 @@ internal sealed class Antivirus {
     }
     void Stop(){
         try{if(worker is {HasExited:false})worker.Kill();}catch(InvalidOperationException){}
+        if(worker!=null)engines.TryRemove(worker,out _);
         worker?.Dispose();worker=null;
     }
     Process Start(){
         if(worker==null||worker.HasExited){
             Stop();
             var config=new ProcessStartInfo(Environment.ProcessPath!,"--klar-av-worker"){
-                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true
+                CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
             };
             config.Environment["CVD_CERTS_DIR"]=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV","certs");
-            worker=Process.Start(config)??throw new IOException();
+            var child=new Process{StartInfo=config,EnableRaisingEvents=true};
+            child.Exited+=(sender,args)=>engines.TryRemove(child,out _);
+            child.ErrorDataReceived+=(sender,args)=>{
+                if(args.Data=="KLAR_AV_READY")engines.TryUpdate(child,true,false);
+            };
+            worker=child;
+            engines[child]=false;
+            try{
+                if(!child.Start())throw new IOException();
+                child.BeginErrorReadLine();
+            }catch{Stop();throw;}
         }
         return worker;
     }

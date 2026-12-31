@@ -57,10 +57,13 @@ struct Entry:Identifiable {
               old.st_ctimespec.tv_sec==now.st_ctimespec.tv_sec,old.st_ctimespec.tv_nsec==now.st_ctimespec.tv_nsec
               else {throw CocoaError(.fileReadUnknown)}
     }
-    func move() throws {
+    func preflight() throws {
         try verifyCopy()
         try validate()
         try validateProject()
+    }
+    func move() throws {
+        try preflight()
         try fm.trashItem(at:url,resultingItemURL:nil)
     }
     func validateProject() throws {

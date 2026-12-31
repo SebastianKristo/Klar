@@ -7,6 +7,7 @@ mkdir -p .checks/pipe
 swiftc -import-objc-header Core/scan.h .checks/libklar.a ResidentAV.swift Tests/AVProbe.swift -o .checks/pipe/probe
 cat > .checks/pipe/KlarAV <<'WORKER'
 #!/bin/sh
+echo KLAR_AV_READY >&2
 read -r request
 if [ -z "$request" ]; then
     echo 'D 0 0 0 0'

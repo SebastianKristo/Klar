@@ -168,8 +168,9 @@ public partial class Main:Window {
         var originals=report.Items.Where(x=>x.Reference!=null).Select(x=>x.Reference!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if(items.Any(x=>originals.Contains(x.Path))){Status.Text="Behold referansefilene. Velg andre filer i listen.";return;}
         string warning=items.Any(x=>copies.TryGetValue(x.Path,out var pair)&&pair.Similar!=null)?"Lignende bilder kan være forskjellige. Sjekk begge bildene før du fortsetter.\n\n":"";
-        if(MessageBox.Show(this,warning+"Flytte valgte filer til papirkurven? Avbryt hvis Windows varsler om permanent sletting. Synkroniserte filer kan påvirke andre enheter.\n\n"+string.Join("\n",items.Select(x=>x.Path)),"Klar",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        MoreRoots.IsEnabled=false;moving=true;stopMoving=false;Remove.IsEnabled=false;StopMove.Visibility=Visibility.Visible;int done=0,attempted=0;
+        bool preview=ReferenceEquals(s,DryRun);
+        if(!preview && MessageBox.Show(this,warning+"Flytte valgte filer til papirkurven? Avbryt hvis Windows varsler om permanent sletting. Synkroniserte filer kan påvirke andre enheter.\n\n"+string.Join("\n",items.Select(x=>x.Path)),"Klar",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        MoreRoots.IsEnabled=false;moving=true;stopMoving=false;DryRun.IsEnabled=Remove.IsEnabled=false;StopMove.Visibility=Visibility.Visible;int done=0,attempted=0;
         try{
             foreach(var f in items){
                 if(stopMoving)break;
@@ -177,11 +178,12 @@ public partial class Main:Window {
                 var check=report.Items.FirstOrDefault(x=>x.Path==f.Path&&x.Original!=null)??f;
                 if(!await Task.Run(()=>Scan.Verified(check,CancellationToken.None))||!f.Unchanged())continue;
                 if(stopMoving)break;
+                if(preview){done++;continue;}
                 FileSystem.DeleteFile(f.Path,UIOption.AllDialogs,RecycleOption.SendToRecycleBin,UICancelOption.ThrowException);
                 report.Items.RemoveAll(x=>x.Path==f.Path);copies.Remove(f.Path);done++;
             }
-            Status.Text=(stopMoving?"Stoppet. ":"")+$"{done} av {items.Length} flyttet.";
+            Status.Text=(stopMoving?"Stoppet. ":"")+(preview ? $"{done} av {items.Length} bestod kontrollen. Ingen filer flyttet." : $"{done} av {items.Length} flyttet. Se papirkurven for gjenoppretting.");
         }catch(Exception ex){Status.Text="Stoppet. "+ex.Message;}
-        finally{moving=false;MoreRoots.IsEnabled=true;Remove.IsEnabled=true;StopMove.Visibility=Visibility.Collapsed;Refresh();if(panel!=null)RefreshActivity();}
+        finally{moving=false;MoreRoots.IsEnabled=true;DryRun.IsEnabled=Remove.IsEnabled=true;StopMove.Visibility=Visibility.Collapsed;Refresh();if(panel!=null)RefreshActivity();}
     }
 }

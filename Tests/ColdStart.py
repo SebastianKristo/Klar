@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from statistics import median, quantiles
 import tempfile
 from time import monotonic
 
@@ -13,21 +14,31 @@ with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     for i in range(6000):
         (folder / f'{i}.txt').write_text(f'Ordinary harmless file for testing {i}')
+    rounds=int(os.environ.get("KLAR_ROUNDS","1"))
+    if rounds < 1: raise ValueError("KLAR_ROUNDS must be positive")
     for exe in sys.argv[1:] or ['Klar.app/Contents/MacOS/KlarAV']:
-        print(exe, flush=True)
-        (folder / '123.txt').write_text('Ordinary harmless file for testing 123')
-        start = monotonic()
-        with subprocess.Popen([exe, str(brew), "--foreground"], text=True, env=env, stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE) as worker:
-            for label, expected in [('load','0 0'),('first','6000 0'),('repeat','0 6000'),('changed','1 5999')]:
-                if label == 'changed':
-                    (folder / '123.txt').write_text('changed content')
-                request = '' if label == 'load' else os.fsencode(folder).hex()
-                worker.stdin.write(request + '\n')
-                worker.stdin.flush()
-                result = worker.stdout.readline().strip()
-                print(label, round(monotonic()-start,3), result, flush=True)
-                assert result == f'D {expected} 0 0', result
-                start = monotonic()
-            worker.stdin.close()
-            assert worker.wait(timeout=30) == 0
+        samples={}
+        for iteration in range(rounds):
+            print(exe, flush=True)
+            (folder / '123.txt').write_text('Ordinary harmless file for testing 123')
+            start = monotonic()
+            with subprocess.Popen([exe, str(brew), "--foreground"], text=True, env=env, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE) as worker:
+                for label, expected in [('load','0 0'),('first','6000 0'),('repeat','0 6000'),('changed','1 5999')]:
+                    if label == 'changed':
+                        (folder / '123.txt').write_text('changed content')
+                    request = '' if label == 'load' else os.fsencode(folder).hex()
+                    worker.stdin.write(request + '\n')
+                    worker.stdin.flush()
+                    result = worker.stdout.readline().strip()
+                    elapsed=monotonic()-start
+                    samples.setdefault(label,[]).append(elapsed)
+                    print(label, round(elapsed,3), result, flush=True)
+                    assert result == f'D {expected} 0 0', result
+                    start = monotonic()
+                worker.stdin.close()
+                assert worker.wait(timeout=30) == 0
+
+        for label,values in samples.items():
+            p95=f"{quantiles(values,n=100,method='inclusive')[94]:.3f}s" if rounds>=20 else "n/a"
+            print(f"{label} n={rounds} median={median(values):.3f}s p95={p95}")

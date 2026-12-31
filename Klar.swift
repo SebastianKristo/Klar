@@ -290,6 +290,22 @@ struct Results:View {
     }
 }
 struct Review:View {
+    @State private var checking=false
+    @State private var result=""
+    private func checkSelection() {
+        checking=true
+        let items=m.cleanupPlan
+        Task {
+            let failed=await Task.detached {
+                items.compactMap { item -> String? in
+                    do {try item.preflight(); return nil} catch {return item.name}
+                }
+            }.value
+            result=failed.isEmpty ? "Kontrollert \(items.count) valg. Ingen filer flyttet." :
+                "\(failed.count) feilet • "+failed.prefix(3).joined(separator:", ")+". Ingen filer flyttet."
+            checking=false
+        }
+    }
     @ObservedObject var m:Model
     var body:some View {
         if m.moving {
@@ -309,10 +325,15 @@ struct Review:View {
                 }
             }
             List(m.picked){e in HStack{Text(e.url.path).textSelection(.enabled);Spacer();Button("Angre valg"){m.selected.remove(e.url)}}}
+            if !result.isEmpty {Text(result).lineLimit(2).font(.callout)}
             HStack{Button("Avbryt"){m.reviewing=false}.keyboardShortcut(.cancelAction);Spacer()
+                Button(checking ? "Kontrollerer …":"Prøvekjør"){checkSelection()}
+                    .disabled(m.selected.isEmpty || !originals.isEmpty)
                 Button("Flytt til papirkurven",role:.destructive){m.trash()}.disabled(m.selected.isEmpty || !originals.isEmpty)
             }
         }.padding(24).frame(width:650,height:440)
+            .disabled(checking).interactiveDismissDisabled(checking)
+            .onChange(of:m.selected){result=""}
         }
     }
 }

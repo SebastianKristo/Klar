@@ -23,7 +23,7 @@ public partial class Main {
     Dictionary<string,(ulong rx,ulong tx)> totals=new();
     readonly Image[] indicators=new Image[4];
     readonly TextBlock[] metrics=new TextBlock[6];
-    TextBlock health=null!,tip=null!;
+    TextBlock health=null!,tip=null!,engineLabel=null!;
     Polyline chart=null!;
     bool memoryChart;
     TextBlock scoreLabel=null!;
@@ -132,6 +132,7 @@ public partial class Main {
         }
         var recent=Native.Summary(cpuSeries);
         advice=Native.klar_advice(free,total,mem.Load/100.0,recent.Recent,recent.Consecutive,onBattery?percent:-1,0);
+        engineLabel.Text=Antivirus.LoadStatus;
         health.Text="PC-status   "+new[]{"Normal","Lite plass","Høy minnebruk","Høy CPU-bruk","Lite batteri"}[advice];
         health.Foreground=advice==0?Brushes.Aquamarine:Brushes.Khaki;
         DrawCards(percent);
@@ -177,6 +178,8 @@ public partial class Main {
         if(availableRelease!=null)Card(box,"Oppdater Klar til "+availableRelease,()=>ExitTo(()=>{Restore();CheckKlar(this,e);}));
         box.Children.Add(new TextBlock{Text=$"{Environment.ProcessorCount} logiske kjerner    ·    Oppetid {TimeSpan.FromMilliseconds(Environment.TickCount64).TotalHours:0} t",
             Margin=new Thickness(12,0,0,10),Foreground=Brushes.Lavender});
+        engineLabel=new TextBlock{Text=Antivirus.LoadStatus};
+        Card(box,engineLabel,()=>ExitTo(()=>Security(this,e)));
         Card(box,"◇   "+defenderStatus,()=>ExitTo(()=>Security(this,e)));
         var cards=new Button[6];
         var tiles=new UniformGrid{Columns=2};

@@ -7,6 +7,7 @@ clang -O2 Tests/time.c -o .checks/time
 sed 's/@main struct Klar/struct Klar/' Klar.swift > .checks/Views.swift
 ./Core/build.command
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+rustc --edition 2021 -O Core/av_worker.rs -o .checks/KlarAV
 rustc --edition 2021 --test Tests/core.rs -o .checks/core-tests
 .checks/core-tests
 rustc --edition 2021 --cfg klar_helper --test Core/fan.rs -o .checks/fantests

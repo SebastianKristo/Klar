@@ -7,6 +7,38 @@ final class ResidentAV: @unchecked Sendable {
     static let shared = ResidentAV()
     // A manual directory scan may take minutes. File events must not queue behind it.
     static let live = ResidentAV()
+    // Separate lock: UI reads must never queue behind a scan. Track the
+    // process itself so that a loan between live and manual scans is free.
+    private static let statusLock = NSLock()
+    private static var engines = [ObjectIdentifier:Bool]()
+    static var loadStatus:String {
+        statusLock.withLock {
+            if engines.values.contains(true) { return "Motor lastet" }
+            return engines.isEmpty ? "Motor ikke lastet" : "Laster virusdatabase …"
+        }
+    }
+    private static func observe(_ p:Process, _ reader:FileHandle) {
+        let key=ObjectIdentifier(p)
+        statusLock.withLock { engines[key]=false }
+        p.terminationHandler={ _ in
+            statusLock.withLock { engines[key]=nil }
+        }
+        DispatchQueue.global(qos:.utility).async {
+            var tail=Data()
+            let marker=Data("KLAR_AV_READY\n".utf8)
+            var bytes=[UInt8](repeating:0,count:4096)
+            while true {
+                let n=bytes.withUnsafeMutableBytes {Darwin.read(reader.fileDescriptor,$0.baseAddress,$0.count)}
+                if n<0 && errno==EINTR {continue}
+                guard n>0 else {break}
+                tail.append(contentsOf:bytes.prefix(n))
+                if tail.range(of:marker) != nil {
+                    statusLock.withLock { if engines[key] != nil {engines[key]=true} }
+                }
+                tail=tail.suffix(marker.count-1)
+            }
+        }
+    }
     private let lock = NSLock()
     private var worker: Process?
     private var input: FileHandle?
@@ -56,8 +88,15 @@ final class ResidentAV: @unchecked Sendable {
         p.executableURL=exe.deletingLastPathComponent().appendingPathComponent("KlarAV")
         p.arguments=(borrow && self === Self.shared) ? [base,"--foreground"] : [base]
         p.environment=["CVD_CERTS_DIR":base+"/etc/clamav/certs","PATH":"/usr/bin:/bin"]
-        p.standardInput=toWorker; p.standardOutput=fromWorker; p.standardError=FileHandle.nullDevice
-        try p.run()
+        p.standardInput=toWorker; p.standardOutput=fromWorker; let diagnostics=Pipe()
+        p.standardError=diagnostics
+        p.environment?["KLAR_READY_SIGNAL"]="1"
+        Self.observe(p,diagnostics.fileHandleForReading)
+        do {try p.run()} catch {
+            Self.statusLock.withLock {Self.engines[ObjectIdentifier(p)]=nil}
+            try? diagnostics.fileHandleForWriting.close()
+            throw error
+        }
         worker=p; input=toWorker.fileHandleForWriting; output=fromWorker.fileHandleForReading
         _ = fcntl(toWorker.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1)
     }
@@ -88,7 +127,8 @@ final class ResidentAV: @unchecked Sendable {
             let prefs=UserDefaults.standard
             let enabled=prefs.bool(forKey:"checkFiles") || prefs.bool(forKey:"watch")
             let age=UInt64(max(0,ProcessInfo.processInfo.systemUptime-since))
-            let delay=klar_av_idle_seconds(age,pressure,enabled ? 1:0)
+            let keepWarm=enabled && (self === Self.live || Self.statusLock.withLock {Self.engines.count==1})
+            let delay=klar_av_idle_seconds(age,pressure,keepWarm ? 1:0)
             if delay==0 {self.stop()} else {self.scheduleStop(since:since,after:delay)}
         }
         idle=timer
