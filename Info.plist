@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Klar</string>
+<key>CFBundleIdentifier</key><string>no.local.klar</string>
+<key>CFBundleName</key><string>Klar</string>
+<key>CFBundleIconFile</key><string>Klar</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>22</string>
+<key>CFBundleShortVersionString</key><string>3.6.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSDownloadsFolderUsageDescription</key><string>Klar ser etter duplikater og store filer i Nedlastinger.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Klar leser Skrivebord når du velger det for skanning.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Klar leser Dokumenter når du velger den for skanning.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Klar leser tilkoblede disker når du velger dem for skanning.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>Klar leser nettverksmapper når du velger dem for skanning.</string>
+<key>NSAppleEventsUsageDescription</key><string>Klar leser og markerer meldinger du har valgt i Apple Mail når du åpner e-postverktøyet.</string>
+</dict></plist>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <Version>3.6.0</Version>
+    <ApplicationIcon>Klar.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup><Resource Include="Klar.ico"/><Resource Include="Klar.png"/><Resource Include="../Sounds/*.wav" Link="Sounds/%(Filename)%(Extension)"/></ItemGroup>
+  <ItemGroup><Content Include="klar_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true"/></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="KlarMemory.exe" LogicalName="KlarMemory.exe"/></ItemGroup>
+  <Target Name="WriteReleaseVersion" AfterTargets="Publish">
+    <WriteLinesToFile File="$(PublishDir)/Klar.version" Lines="$(Version)" Overwrite="true"/>
+  </Target>
+</Project>

@@ -1,0 +1,13 @@
+.checks/
+Klar.app/
+Icon.png
+Windows*/bin/
+Windows*/obj/
+Windows/publish/
+Windows/klar_core.*
+Windows/KlarMemory.exe
+*.pem
+*.p12
+*.pdb
+.DS_Store
+Klar-*.png

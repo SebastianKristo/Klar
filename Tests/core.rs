@@ -1,0 +1,45 @@
+#[path = "../Core/scan.rs"]
+mod core_scan;
+use std::{ffi::CString, fs, os::unix::fs::symlink};
+extern "C" fn stop() -> bool {
+    true
+}
+extern "C" fn go() -> bool {
+    false
+}
+#[test]
+fn check_tree() {
+    let base = std::env::temp_dir().join(format!("klar-rust-test-{}", std::process::id()));
+    fs::create_dir(&base).unwrap();
+    let folder = base.join("中文 æøå");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("file"), b"sample").unwrap();
+    fs::write(folder.join(".hidden"), b"skip").unwrap();
+    symlink(&base, folder.join("cycle")).unwrap();
+    symlink(folder.join("file"), base.join("alias")).unwrap();
+    let s = CString::new(base.as_os_str().as_encoded_bytes()).unwrap();
+    let mut errors = 0;
+    unsafe {
+        assert_eq!(core_scan::klar_size(s.as_ptr(), &mut errors, stop), -1);
+        assert_eq!(core_scan::klar_size(s.as_ptr(), &mut errors, go), 6);
+        assert_eq!(errors, 0);
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!(core_scan::klar_size(s.as_ptr(), &mut errors, go), 0);
+        assert_eq!(errors, 1);
+    }
+}
+#[test]
+fn check_index() {
+    let mut ix = core_scan::KlarIndex::default();
+    let mut original = 0;
+    for n in 0..5000i64 {
+        let h = (n as u64).wrapping_mul(0x9e3779b97f4a7c15);
+        assert_eq!(ix.image(h, n), -1);
+        original = h;
+    }
+    assert_eq!(
+        ix.image(original ^ 1 ^ (1 << 14) ^ (1 << 27) ^ (1 << 42), 5001),
+        4999
+    );
+    assert_eq!(ix.image(original ^ 31, 5002), -1);
+}

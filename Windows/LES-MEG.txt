@@ -1,0 +1,28 @@
+Klar 3.6.0 for 64-biters Windows • testversjon
+
+Pakk ut hele ZIP-filen. Behold Klar.exe og klar_core.dll i samme mappe. Start Klar.exe. .NET følger med. Appen er usignert.
+
+Minimer vinduet for å beholde Klar ved klokken. Ikonet kan ligge under pilen for skjulte ikoner. Klikk på det eller velg Vis hurtigmeny i appen. Velg CPU eller Minne for å vise et detaljpanel med graf og de fem største prosessene som Klar har tilgang til. Første CPU-måling krever to avlesninger. Knappen nederst i detaljpanelet åpner Oppgavebehandling. Skjulte vinduer samler ikke historikk. Lukk hovedvinduet for å avslutte.
+
+Alle seks kort i hurtigmenyen åpner detaljpaneler. Klikk på samme kort igjen eller bruk krysset for å gå tilbake.
+
+Lagring viser systemdisken og endringer siden du åpnet menyen. Endringen kan skyldes andre programmer. Opprydding starter et søk etter eldre midlertidige filer. Plasslinse bruker resultatene fra siste skanning eller lar deg velge en mappe.
+
+Batteri viser strømkilde, ladenivå og anslått tid igjen når Windows oppgir dette. Enheter viser flyttbare disker. Eksterne disker som er klassifisert som faste finner du via Åpne Denne PC-en.
+
+Velg Ytelse eller Minne. «Frigjør minne» ber om godkjenning for å tømme Windows sin filbuffer i RAM via KlarMemory. Filer kan åpne tregere etterpå. Tallene viser tilgjengelig minne på hele PC-en og kan variere. «Bare Klar» ber .NET frigjøre ubrukt minne i Klar. Ingen apper lukkes. Batteri viser ekstra målinger når driverne leverer disse, og viftehastighet hvis LibreHardwareMonitor leverer viftedata. CPU og Minne viser snitt og topp for opptil 40 målinger.
+
+Velg Nettverk for å se trafikk, toppfart og totaler siden menyen ble åpnet. Pek på en graf i detaljpanelet for å lese av en tidligere måling. Tallene ved hvert nettverkskort er systemets tellere.
+
+Kryss av for «Finn også lignende bilder» på startsiden før du velger mapper. Dette leser JPEG, PNG, BMP og TIFF. Velg ett treff i «Lignende bilder» og trykk på sammenligningsknappen. Bildene kan ha forskjellige detaljer og farger. Sjekk begge før du velger filer.
+
+Smart pleie skanner Nedlastinger. Mine filer lar deg velge én eller flere mapper. Legg til mappe i resultatlisten lar deg inkludere en annen disk og skanner alle valgte mapper på nytt. Under skanning eller opprydding kan du be Klar om å stoppe fra hurtigmenyen. Windows-dialoger som allerede er åpne må fullføres eller avbrytes der. Opprydding ser i den midlertidige mappen etter filer eldre enn sju dager. Alderen alene betyr ikke at filene kan slettes trygt.
+
+Åpne Plasslinse fra startsiden for å måle en mappe uten å sammenligne innhold. Med en åpen resultatliste viser linsen de skannede filene. Klikk på mapper for å gå inn, eller på en fil for å vise den i Utforsker. Størrelsene gjelder summen av lesbare filer. Plasslinse viser ikke skjulte systemområder eller filer som er hoppet over.
+
+Velg Duplikater og marker én kopi for å sammenligne navn, plassering og størrelse med originalen. Dobbeltklikk på en fil for å se den i Utforsker. Hold Ctrl for å velge flere filer. Ingen filer er forhåndsvalgt.
+Gå gjennom valgte ber om bekreftelse og sender opptil 20 lokale filer til Windows med forespørsel om å bruke papirkurven. Avbryt hvis Windows varsler om permanent sletting. Flytting i skymapper kan påvirke synkroniserte enheter.
+
+Pilene åpner Windows-sikkerhet eller Innstillinger. Denne utgaven har ikke egen antivirusmotor eller bakgrunnsskanning.
+
+Tilganger og oppsett lar deg teste lesetilgang til Nedlastinger eller en valgt mappe. Du trenger ikke administrator for å skanne.
