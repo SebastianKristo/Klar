@@ -35,7 +35,7 @@ pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
     if (api.set)(engine, 0, 1024 * 1024 * 1024) != 0
         // CL_ENGINE_AC_MAXDEPTH. Compile a deeper pattern index without
         // changing signature selection, parser options or file limits.
-        || (api.set)(engine, 12, 4) != 0
+        || (api.set)(engine, 12, if cfg!(target_os = "macos") { 5 } else { 4 }) != 0
         || (api.set)(engine, 1, 400 * 1024 * 1024) != 0
         // CL_ENGINE_MAX_SCANTIME in milliseconds (libclamav 1.4 and 1.5).
         || (api.set)(engine, 31, 180_000) != 0
