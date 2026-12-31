@@ -29,6 +29,12 @@ private final class StatusPanel:NSPanel {
     static var settings:(()->Void)?
     static weak var current:StatusIcon?
 
+    func applicationWillFinishLaunching(_ notification:Notification){
+        let prefs=UserDefaults.standard
+        if prefs.bool(forKey:"watch") || prefs.bool(forKey:"checkFiles") {
+            Task.detached(priority:.medium){ ResidentAV.shared.prepare() }
+        }
+    }
     func applicationDidFinishLaunching(_ notification:Notification){
         Self.current=self
         NotificationCenter.default.addObserver(self,selector:#selector(closing(_:)),name:NSWindow.willCloseNotification,object:nil)

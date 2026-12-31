@@ -15,6 +15,12 @@ pub struct Api {
 }
 #[no_mangle]
 pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
+    open_with_progress(api, db, |_| {})
+}
+
+// Signal the end of signature loading separately from compilation. A loaded
+// database alone never means the engine is ready to scan.
+pub unsafe fn open_with_progress(api: &Api, db: *const c_char, loaded: impl FnOnce(u32)) -> Ptr {
     let v = (api.version)();
     if v.is_null()
         || *v != 49
@@ -41,8 +47,12 @@ pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
         || (api.set)(engine, 31, 180_000) != 0
         || (api.load)(db, engine, &mut signatures, 0x200a) != 0
         || signatures == 0
-        || (api.compile)(engine) != 0
     {
+        (api.free)(engine);
+        return core::ptr::null_mut();
+    }
+    loaded(signatures);
+    if (api.compile)(engine) != 0 {
         (api.free)(engine);
         return core::ptr::null_mut();
     }
@@ -59,21 +69,32 @@ pub unsafe extern "C" fn klar_av_file(
     path: *const c_char,
     virus: *mut *const c_char,
 ) -> i32 {
-    let status = (api.scan)(
-        path,
-        virus,
-        core::ptr::null_mut(),
-        engine,
-        options().as_mut_ptr(),
-    );
-    verdict(
-        status,
-        if status != 1 || virus.is_null() {
-            core::ptr::null()
-        } else {
-            *virus
-        },
-    )
+    // Windows holds the same file handle without write sharing throughout
+    // both attempts. Reset the output pointer to prevent stale verdicts.
+    for attempt in 0..2 {
+        if !virus.is_null() {
+            *virus = core::ptr::null();
+        }
+        let status = (api.scan)(
+            path,
+            virus,
+            core::ptr::null_mut(),
+            engine,
+            options().as_mut_ptr(),
+        );
+        let code = verdict(
+            status,
+            if status != 1 || virus.is_null() {
+                core::ptr::null()
+            } else {
+                *virus
+            },
+        );
+        if code != 4 || attempt == 1 {
+            return code;
+        }
+    }
+    3
 }
 
 // Shared by cl_scandesc on Mac and cl_scanfile on Windows.
@@ -163,5 +184,72 @@ fn exact_clean_only() {
         cache(&key, 0);
         assert_eq!(cache(&key, error), 0);
         assert_eq!(cache(&key, -1), 0);
+    }
+}
+
+#[cfg(test)]
+mod engine_test {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn init(_: u32) -> i32 {
+        0
+    }
+    unsafe extern "C" fn new() -> Ptr {
+        core::ptr::dangling_mut::<u8>().cast()
+    }
+    unsafe extern "C" fn load(_: *const c_char, _: Ptr, count: *mut u32, _: u32) -> i32 {
+        *count = 13;
+        0
+    }
+    unsafe extern "C" fn ok(_: Ptr) -> i32 {
+        0
+    }
+    unsafe extern "C" fn fail(_: Ptr) -> i32 {
+        1
+    }
+    unsafe extern "C" fn version() -> *const c_char {
+        c"1.5.5".as_ptr()
+    }
+    unsafe extern "C" fn set(_: Ptr, _: i32, _: i64) -> i32 {
+        0
+    }
+    unsafe extern "C" fn scan(
+        _: *const c_char,
+        label: *mut *const c_char,
+        _: Ptr,
+        _: Ptr,
+        _: *mut u32,
+    ) -> i32 {
+        if ATTEMPTS.fetch_add(1, SeqCst) == 0 {
+            *label = c"Stale".as_ptr();
+            return 21;
+        }
+        1
+    }
+    #[test]
+    fn load_is_not_ready_and_retry_clears_old_label() {
+        let mut api = Api {
+            init,
+            new,
+            load,
+            compile: fail,
+            version,
+            set,
+            free: ok,
+            scan,
+        };
+        unsafe {
+            let mut count = 0;
+            assert!(open_with_progress(&api, c"db".as_ptr(), |n| count = n).is_null());
+            assert_eq!(count, 13);
+            api.compile = ok;
+            let engine = klar_av_open(&api, c"db".as_ptr());
+            assert!(!engine.is_null());
+            let mut label = core::ptr::null();
+            assert_eq!(klar_av_file(&api, engine, c"file".as_ptr(), &mut label), 3);
+            assert!(label.is_null());
+            assert_eq!(ATTEMPTS.load(SeqCst), 2);
+        }
     }
 }

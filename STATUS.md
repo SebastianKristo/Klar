@@ -1,10 +1,14 @@
-# Klar 4.11.0 for Mac og Windows (testutgave)
+# Klar 4.12.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
 
-## Endringer i kildekoden etter testutgaven
+## Nytt i 4.12.0
+
+Når filkontroll er aktivert, kan innlasting av ClamAV begynne før hovedvinduet vises. Rust håndterer nå koding av filstier og dekoding av funn på Mac. På Windows håndterer Rust ett nytt forsøk ved tidsavbrudd med samme fil åpen. Skanneren beholder innstillinger og kontroller av virusdatabasen.
+
+På Mac viser `KLAR_AV_TIMING=1 python3 Tests/ColdStart.py` antall signaturer og tidsbruk for lasting og kompilering separat. Målingen starter en helt ny prosess. Ingen garanti om 15 sekunder.
 
 I menylinjen på Mac og systemstatusfeltet på Windows vises motorstatus separat fra overvåkingen. I oppryddingen kontrollerer **Prøvekjør** de valgte filene uten å flytte dem. Kontrollen gjentas før hver flytting. Tilgang og filinnhold kan endre seg underveis.
 

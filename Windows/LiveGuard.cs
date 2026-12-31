@@ -9,7 +9,7 @@ using Forms=System.Windows.Forms;
 namespace KlarWin;
 public partial class Main {
 
-    static string GuardPath=>Path.Combine(Path.GetDirectoryName(welcomePath)!,"watch-volume");
+    internal static string GuardPath=>Path.Combine(Path.GetDirectoryName(welcomePath)!,"watch-volume");
     static string AllPath=>GuardPath+"-all";
     static string ExternalPath=>GuardPath+"-external";
     readonly CancellationTokenSource defenderLifetime=new();

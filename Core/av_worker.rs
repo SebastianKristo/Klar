@@ -262,6 +262,8 @@ fn main() -> io::Result<()> {
     };
     let db = PathBuf::from(format!("{base}/var/lib/clamav"));
     let generation = db_stamp(&db)?;
+    let timing = std::env::var_os("KLAR_AV_TIMING").is_some();
+    let started = std::time::Instant::now();
     let engine = unsafe {
         let handle = dlopen(lib.as_ptr(), 2);
         if handle.is_null() {
@@ -294,7 +296,14 @@ fn main() -> io::Result<()> {
             && pthread_get_qos_class_np(pthread_self(), &mut previous, &mut relative) == 0
             && previous != 0 && previous < 0x19
             && pthread_set_qos_class_self_np(0x19, 0) == 0;
-        let engine = av::klar_av_open(&api, db_path.as_ptr());
+        let mut load = std::time::Duration::ZERO;
+        let engine = av::open_with_progress(&api, db_path.as_ptr(), |count| {
+            load = started.elapsed();
+            if timing { eprintln!("load={:.3}s signatures={count}",load.as_secs_f64()); }
+        });
+        if timing && !engine.is_null() {
+            eprintln!("compile={:.3}s", (started.elapsed()-load).as_secs_f64());
+        }
         if raised {
             pthread_set_qos_class_self_np(previous, relative);
         }

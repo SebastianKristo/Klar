@@ -84,7 +84,6 @@ internal sealed class VirusEngine {
         }
         int Inspect(){
             int code=klar_av_file(api,engine,f.FullName,out var label);
-            if(code==4)code=klar_av_file(api,engine,f.FullName,out label);
             if(code==1){
                 string name=Marshal.PtrToStringUTF8(label)??"";
                 if(name.Length==0)return 2;

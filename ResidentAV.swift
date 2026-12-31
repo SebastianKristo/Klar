@@ -86,6 +86,7 @@ final class ResidentAV: @unchecked Sendable {
         let base=URL(fileURLWithPath:tool).deletingLastPathComponent().deletingLastPathComponent().path
         let p=Process(), toWorker=Pipe(), fromWorker=Pipe()
         p.executableURL=exe.deletingLastPathComponent().appendingPathComponent("KlarAV")
+        p.qualityOfService = borrow && self === Self.shared ? .userInitiated : .default
         p.arguments=(borrow && self === Self.shared) ? [base,"--foreground"] : [base]
         p.environment=["CVD_CERTS_DIR":base+"/etc/clamav/certs","PATH":"/usr/bin:/bin"]
         p.standardInput=toWorker; p.standardOutput=fromWorker; let diagnostics=Pipe()
@@ -134,14 +135,14 @@ final class ResidentAV: @unchecked Sendable {
         idle=timer
         DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+Double(after),execute:timer)
     }
+    private func convert(_ input:[UInt8],decode:Bool)->[UInt8]? {
+        var output=[UInt8](repeating:0,count:decode ? input.count/2 : input.count*2)
+        let capacity=output.count
+        guard klar_av_hex(input,input.count,&output,capacity,decode) else{return nil}
+        return output
+    }
     private func decode(_ s:Substring)->String? {
-        let a=Array(s.utf8)
-        guard a.count%2==0 else{return nil}
-        var bytes=[UInt8]()
-        for i in stride(from:0,to:a.count,by:2) {
-            guard let b=UInt8(String(decoding:a[i...i+1],as:UTF8.self),radix:16) else{return nil}
-            bytes.append(b)
-        }
+        guard let bytes=convert(Array(s.utf8),decode:true) else{return nil}
         return String(bytes:bytes,encoding:.utf8)
     }
     // The empty worker request checks the database generation and handles
@@ -161,7 +162,13 @@ final class ResidentAV: @unchecked Sendable {
         defer{lock.unlock()}
         idle?.cancel(); generation+=1
         defer { scheduleStop() }
-        let request=Data((paths.map{$0.path.utf8.map{String(format:"%02x",$0)}.joined()}.joined(separator:" ")+"\n").utf8)
+        var request=Data()
+        for path in paths {
+            guard let bytes=convert(Array(path.path.utf8),decode:false) else{return nil}
+            if !request.isEmpty { request.append(32) }
+            request.append(contentsOf:bytes)
+        }
+        request.append(10)
         do {
             for attempt in 0...1 {
                 try start()
