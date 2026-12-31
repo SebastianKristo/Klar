@@ -43,24 +43,46 @@ internal sealed class VirusEngine {
         engine=klar_av_open(api,db);
         if(engine==IntPtr.Zero)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
     }
-    int Check(FileInfo f,List<string> threats,IncrementalHash sha,byte[] buffer){
+    sealed class CopyState {internal bool Clean;}
+    int Check(FileInfo f,List<string> threats,IncrementalHash sha,byte[] buffer,
+        System.Collections.Concurrent.ConcurrentDictionary<(string,string),CopyState> copies){
         if(f.Length>400L*1024*1024)return 2;
         using var input=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
-        sha.AppendData(Encoding.UTF8.GetBytes(f.FullName+"\0"));
+        var path=Encoding.UTF8.GetBytes(f.FullName+"\0");
+        bool share=input.Length>=262144 && Native.klar_data_copy(path,(nuint)(path.Length-1))!=0;
+        if(!share)sha.AppendData(path);
         int read;
         while((read=input.Read(buffer))>0)sha.AppendData(buffer,0,read);
         var key=sha.GetHashAndReset();
+        CopyState? state=null;
+        if(share){
+            state=copies.GetOrAdd((f.Name,Convert.ToHexString(key)),_=>new CopyState());
+            sha.AppendData(path);sha.AppendData(key);
+            key=sha.GetHashAndReset();
+        }
         var cache=Marshal.UnsafeAddrOfPinnedArrayElement(table,0);
         lock(table){if(klar_av_cache(cache,key,-1)==1)return -1;}
-        int code=klar_av_file(api,engine,f.FullName,out var label);
-        if(code==1){
-            string name=Marshal.PtrToStringUTF8(label)??"";
-            if(name.Length==0 || name.StartsWith("Heuristics.Limits.Exceeded",StringComparison.Ordinal))return 2;
-            lock(threats)threats.Add(f.FullName+" • "+name);
+        if(state==null)return Inspect();
+        lock(state){
+            if(state.Clean){
+                lock(table)klar_av_cache(cache,key,0);
+                return -1;
+            }
+            int result=Inspect();
+            state.Clean=result==0;
+            return result;
         }
-        if(code==0)lock(table)klar_av_cache(cache,key,0);
-        GC.KeepAlive(table);
-        return code==1?1:code==0?0:2;
+        int Inspect(){
+            int code=klar_av_file(api,engine,f.FullName,out var label);
+            if(code==1){
+                string name=Marshal.PtrToStringUTF8(label)??"";
+                if(name.Length==0 || name.StartsWith("Heuristics.Limits.Exceeded",StringComparison.Ordinal))return 2;
+                lock(threats)threats.Add(f.FullName+" • "+name);
+            }
+            if(code==0)lock(table)klar_av_cache(cache,key,0);
+            GC.KeepAlive(table);
+            return code==1?1:code==0?0:2;
+        }
     }
     internal string Run(string root)=>Run([root],false);
     internal string Run(string[] paths,bool filesOnly){
@@ -72,8 +94,9 @@ internal sealed class VirusEngine {
         var batch=new List<FileInfo>();
         void Flush(){
             if(batch.Count==0)return;
+            var copies=new System.Collections.Concurrent.ConcurrentDictionary<(string,string),CopyState>();
             int next=-1;
-            Parallel.For(0,Math.Min(batch.Count,Math.Min(4,Environment.ProcessorCount)),worker=>{
+            Parallel.For(0,(int)Native.klar_av_parallelism((uint)Environment.ProcessorCount,(uint)batch.Count),worker=>{
                 using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer=new byte[65536];
                 int i;
@@ -82,7 +105,7 @@ internal sealed class VirusEngine {
                     try{
                         if((item.Attributes&FileAttributes.ReparsePoint)!=0 && item.LinkTarget!=null){Interlocked.Increment(ref links);continue;}
                         if(!Scan.Safe(item)){Interlocked.Increment(ref skipped);continue;}
-                        switch(Check(item,threats,sha,buffer)){
+                        switch(Check(item,threats,sha,buffer,copies)){
                             case -1:Interlocked.Increment(ref cached);break;
                             case 0:case 1:Interlocked.Increment(ref scanned);break;
                             default:Interlocked.Increment(ref skipped);break;
@@ -114,10 +137,12 @@ internal sealed class VirusEngine {
     }
 }
 
-internal static class Antivirus {
-    static Process? worker;
-    static readonly SemaphoreSlim gate=new(1);
-    static readonly Timer idle=new(_=>{if(gate.Wait(0)){try{Stop();}finally{gate.Release();}}});
+internal sealed class Antivirus {
+    static readonly Antivirus foreground=new(), background=new();
+    Process? worker;
+    readonly SemaphoreSlim gate=new(1);
+    readonly Timer idle;
+    Antivirus()=>idle=new Timer(_=>{if(gate.Wait(0)){try{Stop();}finally{gate.Release();}}});
     internal static void Serve(){
         try{
             var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV");
@@ -134,13 +159,13 @@ internal static class Antivirus {
             }
         }catch(Exception e){Console.WriteLine(JsonSerializer.Serialize("Skanning feilet. "+e.Message));}
     }
-    static void Stop(){
+    void Stop(){
         try{if(worker is {HasExited:false})worker.Kill();}catch(InvalidOperationException){}
         worker?.Dispose();worker=null;
     }
-    internal static Task<string> Run(string folder,CancellationToken token)=>Request(JsonSerializer.Serialize(folder),token);
-    internal static Task<string> RunFiles(string[] files,CancellationToken token)=>Request(JsonSerializer.Serialize(files),token);
-    static async Task<string> Request(string request,CancellationToken token){
+    internal static Task<string> Run(string folder,CancellationToken token)=>foreground.Request(JsonSerializer.Serialize(folder),token);
+    internal static Task<string> RunFiles(string[] files,CancellationToken token)=>background.Request(JsonSerializer.Serialize(files),token);
+    async Task<string> Request(string request,CancellationToken token){
         await gate.WaitAsync(token);
         try{
             idle.Change(Timeout.Infinite,Timeout.Infinite);

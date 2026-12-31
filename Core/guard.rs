@@ -199,3 +199,74 @@ fn deadline_policy() {
     assert_eq!(klar_guard_delay(flags(b"data.xlam")), 1500);
     assert_eq!(klar_guard_delay(flags(b"notes.txt")), 2000);
 }
+
+// The caller still checks regular-file status, cloud placeholders and access.
+// 0 = skip; 16 = ordinary file included by the selected scope.
+#[no_mangle]
+pub unsafe extern "C" fn klar_watch_policy(p: *const u8, n: usize, include_regular: u32) -> u32 {
+    if p.is_null() || n == 0 || n > 131072 {
+        return 0;
+    }
+    let path = core::slice::from_raw_parts(p, n);
+    if path.split(|c| *c == 47 || *c == 92).any(|part| {
+        one(
+            part,
+            &[b".Trash", b".Trashes", b"$Recycle.Bin", b".Klar-Karantene"],
+        )
+    }) {
+        return 0;
+    }
+    let f = flags(path);
+    if f == 0 && include_regular != 0 {
+        16
+    } else {
+        f
+    }
+}
+
+// Restrict concurrency on low-core machines, leave headroom for the UI.
+#[no_mangle]
+pub extern "C" fn klar_av_parallelism(cores: u32, files: u32) -> u32 {
+    cores
+        .saturating_sub(2)
+        .clamp(2, 8)
+        .min(cores.max(1))
+        .min(files)
+}
+#[test]
+fn scope_and_capacity() {
+    let policy = |path: &[u8], all| unsafe { klar_watch_policy(path.as_ptr(), path.len(), all) };
+    assert_eq!(policy(b"/tmp/blob", 1), 16);
+    assert_eq!(policy(b"/tmp/blob", 0), 0);
+    assert_eq!(policy(b"/tmp/a.exe", 0), 1);
+    assert_eq!(policy(br"C:\$Recycle.Bin\test.exe", 1), 0);
+    assert_eq!(policy(b"/tmp/.Klar-Karantene/test.zip", 1), 0);
+    assert_eq!(klar_av_parallelism(10, 200), 8);
+    assert_eq!(klar_av_parallelism(2, 200), 2);
+    assert_eq!(klar_av_parallelism(1, 0), 0);
+    assert_eq!(klar_av_parallelism(64, 1), 1);
+}
+
+// Only ordinary data formats, outside persistence locations. Every file gets
+// its own digest and stable-file checks. No reuse of alerts or partial results.
+#[no_mangle]
+pub unsafe extern "C" fn klar_data_copy(p: *const u8, n: usize) -> u32 {
+    if p.is_null() || n == 0 || n > 131072 {
+        return 0;
+    }
+    let path = core::slice::from_raw_parts(p, n);
+    let ext = path.rsplit(|c| *c == b'.').next().unwrap_or_default();
+    (one(
+        ext,
+        &[
+            b"3mf", b"stl", b"obj", b"png", b"jpg", b"jpeg", b"mp4", b"mov", b"wav",
+        ],
+    ) && flags(path) & (1 | 4 | 8) == 0) as u32
+}
+#[test]
+fn eligible_copies() {
+    let share = |s: &[u8]| unsafe { klar_data_copy(s.as_ptr(), s.len()) };
+    assert_eq!(share(b"test.3MF"), 1);
+    assert_eq!(share(b"Startup/test.3mf"), 0);
+    assert_eq!(share(b"test.3mf.exe"), 0);
+}

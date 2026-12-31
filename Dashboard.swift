@@ -54,7 +54,7 @@ struct Overview:View {
                     if !opened {withAnimation(reduce ? nil:.spring(duration:0.94,bounce:0.06).delay(0.16)){opened=true}}
                 }
             }
-            if m.skipped>0 && m.done {Text("\(m.skipped) oppføringer kunne ikke leses").font(.caption)}
+            if m.skipped>0 && m.done {ScanAccess(m:m)}
         }.padding(.horizontal,28).padding(.bottom,124)
     }
     func rect(_ a:Area,_ size:CGSize)->CGRect {

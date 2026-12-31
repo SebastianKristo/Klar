@@ -10,28 +10,54 @@ namespace KlarWin;
 public partial class Main {
 
     static string GuardPath=>Path.Combine(Path.GetDirectoryName(welcomePath)!,"watch-volume");
+    static string AllPath=>GuardPath+"-all";
     CancellationTokenSource? guardJob;
     string guardStatus="Utvidet filkontroll er av";
-    void SetGuard(bool enabled){
+    void SetGuard(bool enabled,bool? all=null){
         guardJob?.Cancel();
-        guardJob=null;
+        guardJob=null;defenderStatus="Defender • ukjent";
         guardStatus="Utvidet filkontroll er av";
         try{
             if(!enabled){File.Delete(GuardPath);return;}
             Directory.CreateDirectory(Path.GetDirectoryName(GuardPath)!);
+            if(all==true)File.WriteAllText(AllPath,"1");
+            if(all==false)File.Delete(AllPath);
             File.WriteAllText(GuardPath,"1");
             guardJob=new();
+            _=ObserveDefender(guardJob.Token);
             _=WatchVolumes(guardJob.Token);
         }catch(Exception ex){guardStatus=ex.Message;}
     }
+    string defenderStatus="Defender • ukjent";
+    async Task ObserveDefender(CancellationToken token){
+        string? previous=null;
+        try{
+            while(!token.IsCancellationRequested){
+                string status;
+                try {status=await ReadTools(true,token,true);}
+                catch(Exception){status="unknown";}
+                token.ThrowIfCancellationRequested();
+                defenderStatus=status switch{
+                    "on"=>"Defender • sanntidsvern på",
+                    "off"=>"Defender • sanntidsvern av eller begrenset",
+                    _=>"Defender • ukjent status"
+                };
+                if(status=="off" && previous!="off")
+                    tray.ShowBalloonTip(6000,"Klar",defenderStatus+". Sjekk Windows-sikkerhet.",Forms.ToolTipIcon.Warning);
+                previous=status;
+                await Task.Delay(TimeSpan.FromMinutes(3),token);
+            }
+        }catch(OperationCanceledException){}
+    }
     async Task WatchVolumes(CancellationToken token){
+        bool all=File.Exists(AllPath);
         var watchers=new List<FileSystemWatcher>();
         var pending=new Dictionary<string,(long due,uint flags)>(StringComparer.OrdinalIgnoreCase);
         string downloads=Downloads().TrimEnd('\\')+"\\";
         int lost=0;
         void Queue(object sender,FileSystemEventArgs e){
-            var flags=Native.GuardFlags(e.FullPath);
-            if(flags==0&&!e.FullPath.StartsWith(downloads,StringComparison.OrdinalIgnoreCase))return;
+            var flags=Native.GuardFlags(e.FullPath,all||e.FullPath.StartsWith(downloads,StringComparison.OrdinalIgnoreCase));
+            if(flags==0)return;
             lock(pending){
                 if(pending.Count>=4096&&!pending.ContainsKey(e.FullPath)){Interlocked.Exchange(ref lost,1);return;}
                 pending[e.FullPath]=(Environment.TickCount64+Native.klar_guard_delay(flags),flags);

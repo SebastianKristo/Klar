@@ -143,7 +143,7 @@ struct Highlights:View {
                 VStack(spacing:17){
                     Text(heading).font(.system(size:22,weight:.semibold)).multilineTextAlignment(.center).lineLimit(3)
                     Button(a == .files ? "Se alle filer":a == .speed ? "Vis alle oppgaver":"Se alle treff"){show()}.buttonStyle(FrostButton()).scaleEffect(1.12)
-                    if m.skipped>0 {Text("\(m.skipped) oppføringer kunne ikke leses.").font(.caption)}
+                    if m.skipped>0 {ScanAccess(m:m)}
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).offset(y:-12)
                 HStack(spacing:15){
                     lead.frame(width:(g.size.width-30)/3)

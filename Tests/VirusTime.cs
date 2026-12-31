@@ -31,6 +31,18 @@ try{
     Check("1 skannet • 5999 gjenbrukt • 1 funn");
     var batch=av.Run([sample,Path.Combine(dir,"1.txt")],true);
     if(!batch.Contains("1 skannet • 1 gjenbrukt • 1 funn")||!batch.Contains(sample))throw new Exception(batch);
+    if(args.Length>1){
+        string a=Path.Combine(root.CreateSubdirectory("a").FullName,"data.3mf");
+        string b=Path.Combine(root.CreateSubdirectory("b").FullName,"data.3mf");
+        File.WriteAllText(a,new string('x',300000));
+        File.Copy(a,b);
+        var pair=av.Run([a,b],true);
+        if(!pair.Contains("1 skannet • 1 gjenbrukt • 0 funn"))throw new Exception(pair);
+        File.WriteAllText(b,marker.PadRight(300000));
+        pair=av.Run([a,b],true);
+        if(!pair.Contains("1 skannet • 1 gjenbrukt • 1 funn")||!pair.Contains(b))throw new Exception(pair);
+        Console.WriteLine("OK: same name and length, changed content");
+    }
     File.AppendAllText(signature,"\n");
     Check("RELOAD");
 }finally{root.Delete(true);}

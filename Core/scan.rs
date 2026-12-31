@@ -16,6 +16,14 @@ pub unsafe extern "C" fn klar_size(
     errors: *mut i64,
     stop: extern "C" fn() -> bool,
 ) -> i64 {
+    klar_size_report(path,errors,stop,std::ptr::null_mut(),None)
+}
+#[no_mangle]
+pub unsafe extern "C" fn klar_size_report(
+    path:*const c_char, errors:*mut i64, stop:extern "C" fn()->bool,
+    context:*mut std::ffi::c_void,
+    report:Option<extern "C" fn(*mut std::ffi::c_void,*const u8,usize,i32)>
+)->i64{
     if path.is_null() || errors.is_null() {
         return -1;
     }
@@ -40,25 +48,27 @@ pub unsafe extern "C" fn klar_size(
             // Retry only this directory via the portable walk on unsupported volumes.
             stack.truncate(original);
         }
-        let Ok(meta) = dir.symlink_metadata() else {
-            missed += 1;
-            continue;
+        let mut failed=|error:std::io::Error|{
+            missed+=1;
+            if let Some(callback)=report {
+                let bytes=dir.as_os_str().as_bytes();
+                callback(context,bytes.as_ptr(),bytes.len(),error.raw_os_error().unwrap_or(0));
+            }
         };
-        if !meta.is_dir() {
-            continue;
+        match dir.symlink_metadata() {
+            Ok(m) if !m.is_dir()=>continue,
+            Ok(_)=>{},
+            Err(e)=>{failed(e);continue}
         }
-        let Ok(entries) = fs::read_dir(dir) else {
-            missed += 1;
-            continue;
+        let entries=match fs::read_dir(&dir){
+            Ok(entries)=>entries,
+            Err(e)=>{failed(e);continue}
         };
         for (index, item) in entries.enumerate() {
             if index % 128 == 0 && stop() {
                 return -1;
             }
-            let Ok(e) = item else {
-                missed += 1;
-                continue;
-            };
+            let e=match item {Ok(e)=>e,Err(error)=>{failed(error);continue}};
             if e.file_name().as_bytes().first() == Some(&b'.') {
                 continue;
             }
@@ -71,7 +81,7 @@ pub unsafe extern "C" fn klar_size(
             match e.metadata() {
                 Ok(m) if m.is_dir() => stack.push(e.path()),
                 Ok(m) if m.is_file() => total = total.saturating_add(m.len() as i64),
-                Err(_) => missed += 1,
+                Err(error) => failed(error),
                 _ => {}
             }
         }

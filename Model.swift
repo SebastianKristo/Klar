@@ -20,6 +20,8 @@ import SwiftUI
     @Published var filter=""
     @Published var query=""
     @Published var skipped=0
+    @Published var denied=[String]()
+    var retryTarget=""
     @Published var moved=0
     @Published var more=[URL]()
     @Published var folder=home.appendingPathComponent("Downloads")
@@ -67,7 +69,7 @@ import SwiftUI
         UserDefaults.standard.set(history,forKey:"history")
     }
     func reset(_ a:Area){
-        inspected=0;cloudStack=[];token=UUID();job?.cancel();projectScan=false;current="";antivirus="";detail=nil;receipt=nil;skipped=0;stage=nil;done=false;rows=[];selected=[];filter="";query="";area=a
+        denied=[];inspected=0;cloudStack=[];token=UUID();job?.cancel();projectScan=false;current="";antivirus="";detail=nil;receipt=nil;skipped=0;stage=nil;done=false;rows=[];selected=[];filter="";query="";area=a
     }
     func choose(){
         let p=NSOpenPanel();p.canChooseFiles=false;p.allowsMultipleSelection=area == .files;p.canChooseDirectories=true
@@ -124,7 +126,7 @@ import SwiftUI
     }
     func finish(_ engine:Scanner,_ id:UUID,_ target:String,_ elapsed:Double){
         guard token==id else{return}
-        token=UUID();rows=engine.rows;antivirus=engine.antivirus;if !antivirus.isEmpty {record(antivirus);log(antivirus)};skipped=engine.skipped;stage=nil;done=true;filter=target
+        token=UUID();rows=engine.rows;antivirus=engine.antivirus;if !antivirus.isEmpty {record(antivirus);log(antivirus)};denied=engine.denied.sorted();retryTarget=target;skipped=engine.skipped;stage=nil;done=true;filter=target
         log(area.title+" • \(rows.count) oppføringer • \(skipped) hoppet over • "+String(format:"%.2f s",elapsed))
     }
     func trash(){

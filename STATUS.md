@@ -1,10 +1,23 @@
-# Klar 4.4.0 for Mac og Windows
+# Klar 4.5.0 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
 
-## Nytt i 4.4.0
+## Nytt i 4.5.0
+
+Smart pleie kan gjenbruke en fullført kontroll uten funn for identiske kopier av enkelte datafiler i samme gruppe. Eksempler er 3MF, PNG og MP4. Hver kopi leses og må ha identisk SHA-256 og samme filnavn. På Windows gjelder dette filer fra 256 KiB. Endret innhold, funn og ufullstendige kontroller krever ny skanning. Rust velger antall jobber ut fra kjernetall og antall filer, opptil seks på Mac og åtte på Windows.
+
+På Mac viser «Vis tilgang» mapper som macOS nektet å lese. Klar kan åpne Full disktilgang i Systeminnstillinger. Du avgjør selv om appen skal ha den brede tilgangen. Prøv skanningen igjen etter en eventuell omstart. Uleste mapper kan fortsatt være utilgjengelige på grunn av andre filrettigheter.
+
+### Utvidet kontroll etter lagring
+
+- Mac – i Innstillinger slå på «Skann nye filer med ClamAV», «Utvid filkontrollen til startdisken» og eventuelt «Alle filtyper på startdisken».
+- Windows – åpne Beskyttelse og velg filkontroll, deretter eventuelt «Alle filtyper på faste lokale disker». Mens kontrollen er aktiv undersøker Klar Defender-status hvert tredje minutt og varsler om deaktivert eller begrenset sanntidsvern.
+- Utvidet kontroll bruker en egen lokal ClamAV-prosess så et langt manuelt søk ikke sperrer køen. Dette kan øke CPU- og minnebruk. Begge alternativene er valgfrie og krever lokal ClamAV med oppdatert database.
+- «Alle filtyper» gjelder nye og endrede, tilgjengelige vanlige filer mens appen kjører. Det er fortsatt grenser for filstørrelse, tilgang, koblinger og skylagring. En fil kan åpnes før kontrollen er ferdig. Klar har ingen systemdriver eller Apple-godkjent blokkering før kjøring.
+
+## Signaturkontroll fra 4.4.0
 
 Smart pleie på Mac kan gjenbruke tidligere gyldige appsignaturer i opptil fem minutter. Klar lytter etter endringer i programmappene i dette tidsrommet. Gjenbruk vises som «Tidligere kontrollert». En endring i appen, tap av hendelser eller utløpt tidsfrist krever ny kontroll. Velg Beskyttelse for å kontrollere alle signaturer på nytt. Den separate ClamAV-kontrollen leser fortsatt innholdet på nytt før gjenbruk.
 
@@ -14,7 +27,7 @@ Filkontrollen prioriterer blant annet doble endelser, oppstartsmapper, skallprof
 
 ## Filkontroll fra 4.3.0
 
-ClamAV kontrollerer opptil fire filer samtidig. Rust klassifiserer filhendelser på begge plattformer. Det inkluderer skript, installasjonsfiler, arkiver, dokumenter, oppstartsmapper, skjulte retningsskift i navn og doble endelser som bilde.jpg.exe. Mistenkelige navn gir en advarsel, ingen automatisk sletting.
+Rust klassifiserer filhendelser på begge plattformer. Det inkluderer skript, installasjonsfiler, arkiver, dokumenter, oppstartsmapper, skjulte retningsskift i navn og doble endelser som bilde.jpg.exe. Mistenkelige navn gir en advarsel, ingen automatisk sletting.
 
 - Mac – slå på nedlastingskontroll og «Utvid filkontrollen til startdisken» i innstillingene. Klar følger tilgjengelige filer under / med FSEvents. Nedlastinger og valgte mapper inkluderer undermapper. Andre steder velges risikofiler og kjørbare filer. Skyfiler og symbolske lenker utelates.
 - Windows – åpne Beskyttelse, les Defender-status og velg kontroll av risikofiler på lokale disker. Klar følger faste stasjoner som var klare da kontrollen startet. Nedlastinger omfatter alle filtyper. Treff varsles via systemfeltet.
@@ -22,7 +35,7 @@ ClamAV kontrollerer opptil fire filer samtidig. Rust klassifiserer filhendelser 
 
 ## Antivirusmotor fra 4.2.0
 
-Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport og avsluttes etter 15 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
+Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og den enkle nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport og avsluttes etter 15 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
 
 Krever lokal ClamAV 1.4 eller 1.5 med oppdatert database. På Mac brukes Homebrew under /opt/homebrew eller /usr/local, med clamscan som reserve. Windows leter etter libclamav.dll eller clamav.dll og mappen database i Program Files\\ClamAV. Windows-pakken inneholder ikke ClamAV eller signaturfiler.
 

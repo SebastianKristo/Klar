@@ -5,6 +5,8 @@ import Darwin
 // Serialise requests, including the download watcher, to keep replies separate.
 final class ResidentAV: @unchecked Sendable {
     static let shared = ResidentAV()
+    // A manual directory scan may take minutes. File events must not queue behind it.
+    static let live = ResidentAV()
     private let lock = NSLock()
     private var worker: Process?
     private var input: FileHandle?

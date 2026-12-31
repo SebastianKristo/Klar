@@ -66,3 +66,6 @@ bool klar_review_only(const uint8_t *path,size_t length);
 uint32_t klar_guard_flags(const uint8_t *path,size_t length);
 
 uint32_t klar_guard_delay(uint32_t flags);
+
+int64_t klar_size_report(const char *, int64_t *, bool (*)(void), void *, void (*)(void *, const uint8_t *, size_t, int32_t));
+uint32_t klar_watch_policy(const uint8_t *,size_t,uint32_t);

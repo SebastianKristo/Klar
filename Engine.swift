@@ -80,6 +80,10 @@ final class Scanner {
     var plan=Set(parts)
     var check=false,antivirus=""
     var rows=[Entry](), skipped=0
+    var denied=Set<String>()
+    private func note(_ path:String, _ code:Int32){
+        if code==EPERM || code==EACCES {denied.insert(path)}
+    }
     var update:((String)->Void)?
     var inspected=0
     var last=Date.distantPast
@@ -90,7 +94,15 @@ final class Scanner {
     let keys:Set<URLResourceKey>=[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey,.isUbiquitousItemKey]
     func list(_ u:URL)->[URL] {
         do {return try fm.contentsOfDirectory(at:u,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles)}
-        catch {if (error as NSError).code != NSFileReadNoSuchFileError {skipped+=1};return []}
+        catch {
+            let e=error as NSError
+            if e.domain==NSCocoaErrorDomain && e.code==NSFileReadNoSuchFileError {return []}
+            skipped+=1
+            if e.domain==NSCocoaErrorDomain && e.code==NSFileReadNoPermissionError {denied.insert(u.path)}
+            if e.domain==NSPOSIXErrorDomain {note(u.path,Int32(e.code))}
+            if let cause=e.userInfo[NSUnderlyingErrorKey] as? NSError,cause.domain==NSPOSIXErrorDomain {note(u.path,Int32(cause.code))}
+            return []
+        }
     }
     func walk(_ root:URL,packages:Bool=false,visit:(URL,URLResourceValues)->Void) {
         guard let en=fm.enumerator(at:root,includingPropertiesForKeys:Array(keys),options:packages ? [.skipsHiddenFiles,.skipsPackageDescendants] : [.skipsHiddenFiles],errorHandler:{_,_ in self.skipped+=1;return true}) else {skipped+=1;return}
@@ -109,7 +121,13 @@ final class Scanner {
         if v.isDirectory != true {return Int64(v.fileSize ?? 0)}
         report(u)
         var failures:Int64=0
-        let n=u.withUnsafeFileSystemRepresentation { klar_size($0,&failures,{Task.isCancelled}) }
+        let n=u.withUnsafeFileSystemRepresentation { path in
+            klar_size_report(path,&failures,{Task.isCancelled},Unmanaged.passUnretained(self).toOpaque()){ context,bytes,count,code in
+                guard let context,let bytes else{return}
+                let text=String(decoding:UnsafeBufferPointer(start:bytes,count:count),as:UTF8.self)
+                Unmanaged<Scanner>.fromOpaque(context).takeUnretainedValue().note(text,code)
+            }
+        }
         skipped+=Int(failures)
         return max(n,0)
     }
@@ -126,7 +144,11 @@ final class Scanner {
                 continue
             }
             let browser = ["com.apple.Safari","Firefox","BraveSoftware","com.microsoft.edgemac","org.mozilla.firefox","Microsoft Edge","com.google.Chrome"].contains(f.lastPathComponent)
-            rows.append(Entry(f,g=="Hurtigbuffer" && browser ? "Nettleserbuffer":g,size(f),"",editable))
+            let before=skipped
+            let bytes=size(f)
+            guard !denied.contains(f.path) else{continue}
+            let complete=before==skipped
+            rows.append(Entry(f,g=="Hurtigbuffer" && browser ? "Nettleserbuffer":g,bytes,complete ? "":"Ufullstendig lesing",editable && complete))
         }
     }
     func digest(_ u:URL)->SHA256.Digest? {

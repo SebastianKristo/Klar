@@ -10,6 +10,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Rust checks
         run: |
+          rustc --edition 2021 --test Core/av_worker.rs -o "$RUNNER_TEMP/worker-tests"
+          "$RUNNER_TEMP/worker-tests"
           rustc --edition 2021 --test Core/av.rs -o "$RUNNER_TEMP/av-tests"
           "$RUNNER_TEMP/av-tests"
           rustc --edition 2021 --test Tests/core.rs -o "$RUNNER_TEMP/core-tests"
@@ -59,11 +61,11 @@ jobs:
           Pop-Location
           dotnet run -c Release --project WindowsTests/Check.csproj
           if ($LASTEXITCODE) { throw 'new scan' }
-      - name: Load 4.3 antivirus baseline
+      - name: Load 4.4 antivirus baseline
         uses: actions/checkout@v6
         with:
-          ref: 16762d8f0971fdf1166f1789f67ffe28785adf37
-          path: antivirus43
+          ref: b2443605edb47878d573be5d065945d7dcddc08a
+          path: antivirus44
           persist-credentials: false
       - name: Time clean, cached and changed files with isolated ClamAV test signatures
         shell: pwsh
@@ -79,11 +81,11 @@ jobs:
           dotnet clean WindowsTests/Check.csproj -c Release
           $env:CVD_CERTS_DIR = Join-Path $lib.DirectoryName certs
           if (!(Test-Path "$env:CVD_CERTS_DIR/clamav.crt")) { throw 'ClamAV certificate missing' }
-          Copy-Item Windows/klar_core.dll antivirus43/Windows/klar_core.dll
-          Copy-Item Tests/VirusTime.cs antivirus43/WindowsTests/Program.cs -Force
-          Write-Host 'Klar 4.3 antivirus baseline'
-          dotnet run -c Release --project antivirus43/WindowsTests/Check.csproj -- $lib.FullName
+          Copy-Item Windows/klar_core.dll antivirus44/Windows/klar_core.dll
+          Copy-Item Tests/VirusTime.cs antivirus44/WindowsTests/Program.cs -Force
+          Write-Host 'Klar 4.4 antivirus baseline'
+          dotnet run -c Release --project antivirus44/WindowsTests/Check.csproj -- $lib.FullName
           if ($LASTEXITCODE) { throw 'ClamAV baseline failed' }
           Write-Host 'Current antivirus'
-          dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName
+          dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName copies
           if ($LASTEXITCODE) { throw 'ClamAV test failed' }

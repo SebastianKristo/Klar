@@ -216,7 +216,7 @@ struct Results:View {
                 TextField("Søk etter navn eller sti",text:$m.query).frame(maxWidth:220)
                 Button{m.scan(m.projectScan ? "Prosjektfiler":(["Nettleserbuffer","E-postvedlegg"].contains(m.filter) && m.area == .clean ? m.filter:""))}label:{Image(systemName:"arrow.clockwise")}
             }
-            if m.skipped>0 {Text("\(m.skipped) oppføringer kunne ikke leses. Resultatet kan være ufullstendig.").font(.caption).foregroundStyle(.yellow)}
+            if m.skipped>0 {ScanAccess(m:m)}
             HStack(spacing:16){
             if items.isEmpty {ContentUnavailableView("Ingen treff",systemImage:"magnifyingglass")}
             else {

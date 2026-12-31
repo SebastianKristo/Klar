@@ -15,7 +15,7 @@ public partial class Main {
     void ToolsWindow(bool protection){
         string title=protection?"Beskyttelse":"Programoppdateringer";
         var stack=new StackPanel{Margin=new Thickness(22)};
-        var window=new Window{Owner=this,Title=title,Width=680,Height=protection?565:495,ShowInTaskbar=false,
+        var window=new Window{Owner=this,Title=title,Width=680,Height=protection?610:495,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
             Background=new LinearGradientBrush(protection?Color.FromRgb(123,14,79):Color.FromRgb(22,78,158),
                 Color.FromRgb(21,9,56),55),Foreground=Brushes.White,Content=stack};
@@ -53,11 +53,14 @@ public partial class Main {
         if(protection){
             var toggle=new CheckBox{Content="Kontroller risikofiler på lokale disker etter lagring mens Klar kjører (ClamAV)",
                 Foreground=Brushes.White,IsChecked=File.Exists(GuardPath),Margin=new Thickness(4,10,0,4)};
+            var all=new CheckBox{Content="Alle filtyper på faste lokale disker etter lagring (øker ressursbruk)",
+                Foreground=Brushes.White,IsChecked=File.Exists(AllPath),IsEnabled=toggle.IsChecked==true,Margin=new Thickness(4)};
             var status=new TextBlock{Text=guardStatus,TextWrapping=TextWrapping.Wrap};
-            toggle.Click+=(_,_)=>{SetGuard(toggle.IsChecked==true);status.Text=guardStatus;};
-            stack.Children.Add(toggle);stack.Children.Add(status);
+            toggle.Click+=(_,_)=>{all.IsEnabled=toggle.IsChecked==true;SetGuard(all.IsEnabled,all.IsChecked);status.Text=guardStatus;};
+            all.Click+=(_,_)=>SetGuard(true,all.IsChecked);
+            stack.Children.Add(toggle);stack.Children.Add(all);stack.Children.Add(status);
             var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-            refresh.Tick+=(_,_)=>status.Text=guardStatus;
+            refresh.Tick+=(_,_)=>status.Text=guardStatus+(guardJob!=null?"\n"+defenderStatus:"");
             refresh.Start();
             window.Closed+=(_,_)=>refresh.Stop();
             window.Loaded+=(_,_)=>query.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -80,20 +83,27 @@ public partial class Main {
         window.Loaded+=(_,_)=>Fade(stack);
         window.ShowDialog();
     }
-    static async Task<string> ReadTools(bool protection,CancellationToken lifetime){
+    static async Task<string> ReadTools(bool protection,CancellationToken lifetime,bool summary=false){
         var path=protection?Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"):
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Microsoft\WindowsApps\winget.exe");
         var start=new ProcessStartInfo(path){CreateNoWindow=true,UseShellExecute=false,
             RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
         if(protection){
             start.ArgumentList.Add("-NoProfile");start.ArgumentList.Add("-NonInteractive");start.ArgumentList.Add("-Command");
-            start.ArgumentList.Add("""
+            start.ArgumentList.Add(summary ? """
+                $ErrorActionPreference='Stop'
+                $s=Get-MpComputerStatus
+                if ($null -eq $s.RealTimeProtectionEnabled -or $null -eq $s.OnAccessProtectionEnabled -or $null -eq $s.AntivirusEnabled) { 'unknown' }
+                elseif ($s.AntivirusEnabled -and $s.RealTimeProtectionEnabled -and $s.OnAccessProtectionEnabled) { 'on' }
+                else { 'off' }
+                """ : """
                 $ErrorActionPreference='Stop'
                 [Console]::OutputEncoding=[Text.Encoding]::UTF8
                 $s=Get-MpComputerStatus
                 function State($v){if($null -eq $v){'Ukjent'}elseif($v){'På'}else{'Av'}}
                 "Antivirus                $(State $s.AntivirusEnabled)"
                 "Sanntidsbeskyttelse      $(State $s.RealTimeProtectionEnabled)"
+                "Kontroll ved tilgang    $(State $s.OnAccessProtectionEnabled)"
                 "Atferdsovervåking        $(State $s.BehaviorMonitorEnabled)"
                 "Signaturversjon          $($s.AntivirusSignatureVersion)"
                 "Sist oppdatert           $($s.AntivirusSignatureLastUpdated)"

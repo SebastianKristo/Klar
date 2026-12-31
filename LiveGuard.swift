@@ -3,6 +3,7 @@ import AppKit
 @MainActor extension Model {
     func watchVolume() async {
         guard Shield.available else {watchStatus="Filkontroll av • ClamAV mangler";return}
+        let allWrites=UserDefaults.standard.bool(forKey:"watchAllWrites")
         guard let guardStream=LiveGuard(["/"],delay:{ path in
             let flags=path.utf8CString.withUnsafeBytes{klar_guard_flags($0.bindMemory(to:UInt8.self).baseAddress,$0.count-1)}
             return Double(klar_guard_delay(flags))/1000
@@ -24,8 +25,9 @@ import AppKit
                 let result=await Task.detached(priority:.utility){()->(ResidentAV.Result?,Int,[String]) in
                     var urls=[URL](), suspicious=[String]()
                     for path in batch {
-                        let flags=path.utf8CString.withUnsafeBytes{klar_guard_flags($0.bindMemory(to:UInt8.self).baseAddress,$0.count-1)}
-                        guard flags != 0 || roots.contains(where:{path.hasPrefix($0)}) || fm.isExecutableFile(atPath:path) else{continue}
+                        let include=allWrites || roots.contains(where:{path.hasPrefix($0)}) || fm.isExecutableFile(atPath:path)
+                        let flags=path.utf8CString.withUnsafeBytes{klar_watch_policy($0.bindMemory(to:UInt8.self).baseAddress,$0.count-1,include ? 1:0)}
+                        guard flags != 0 else{continue}
                         let url=URL(fileURLWithPath:path)
                         guard !path.contains("/.Klar-Karantene/"),!path.contains("/.Trash/"),
                               let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.isUbiquitousItemKey]),
@@ -34,7 +36,7 @@ import AppKit
                         urls.append(url)
                         if flags & 8 != 0 {suspicious.append(url.lastPathComponent)}
                     }
-                    return (urls.isEmpty ? nil:ResidentAV.shared.scan(urls),urls.count,suspicious)
+                    return (urls.isEmpty ? nil:ResidentAV.live.scan(urls),urls.count,suspicious)
                 }.value
                 if Task.isCancelled{return}
                 if let report=result.0 {
@@ -45,10 +47,13 @@ import AppKit
                         NSApp.requestUserAttention(.informationalRequest)
                         log(warning+" • "+report.summary)
                     }
-                    record(report.summary)
+                    // Recording every clean event in UserDefaults would trigger more writes.
+                    if !allWrites || !report.findings.isEmpty {record(report.summary)}
                 } else if result.1>0 {missed+=result.1;warning="ClamAV utilgjengelig"}
             }
-            watchStatus=warning.isEmpty ? "Overvåker • \(total) kontrollert • \(missed) ufullstendige" : warning
+            let label=allWrites ? "Overvåker alle filtyper":"Overvåker risikofiler"
+            let next=warning.isEmpty ? "\(label) • \(total) kontrollert • \(missed) ufullstendige" : warning
+            if watchStatus != next {watchStatus=next}
             do {try await Task.sleep(for:.milliseconds(350))}catch{return}
         }
     }

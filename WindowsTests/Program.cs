@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using KlarWin;
+if(Native.GuardFlags("report",true)!=16 || Native.GuardFlags(@"C:\$Recycle.Bin\a.exe",true)!=0 ||
+    Native.klar_av_parallelism(2,400)!=2)throw new Exception("guard scope");
 if(Native.klar_guard_delay(Native.GuardFlags(@"C:\Temp\rapport.pdf.exe"))!=350 ||
    Native.klar_guard_delay(Native.GuardFlags(@"C:\Startup\example.lnk"))!=500 ||
    Native.GuardFlags("notes.txt")!=0)throw new Exception("guard ABI");

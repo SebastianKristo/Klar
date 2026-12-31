@@ -1,4 +1,6 @@
 mod av;
+mod guard;
+use std::collections::{HashMap, HashSet};
 use std::{
     ffi::{c_char, c_void, CStr, CString, OsStr},
     fs,
@@ -64,25 +66,29 @@ impl Engine {
         if paths.is_empty() {
             return (0, 0, 0);
         }
-        paths.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+        let groups = group_paths(paths);
         let cursor = AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism()
-            .map_or(2, usize::from)
-            .min(4)
-            .min(paths.len());
+        let cores = std::thread::available_parallelism().map_or(2, usize::from);
+        let threads = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(6) as usize;
         let result = std::thread::scope(|scope| {
             let jobs: Vec<_> = (0..threads)
                 .map(|_| {
                     scope.spawn(|| {
                         let mut buf = vec![0u8; 256 * 1024];
                         let mut stats = (0, 0, 0);
-                        while let Some((_, path)) =
-                            paths.get(cursor.fetch_add(1, Ordering::Relaxed))
-                        {
-                            match self.file(path, &mut buf) {
-                                Ok(-1) => stats.1 += 1,
-                                Ok(0 | 1) => stats.0 += 1,
-                                _ => stats.2 += 1,
+                        while let Some(group) = groups.get(cursor.fetch_add(1, Ordering::Relaxed)) {
+                            let mut copies = HashSet::new();
+                            for path in group {
+                                let pool = if group.len() > 1 {
+                                    Some(&mut copies)
+                                } else {
+                                    None
+                                };
+                                match self.file(path, &mut buf, pool) {
+                                    Ok(-1) => stats.1 += 1,
+                                    Ok(0 | 1) => stats.0 += 1,
+                                    _ => stats.2 += 1,
+                                }
                             }
                         }
                         stats
@@ -96,7 +102,12 @@ impl Engine {
         paths.clear();
         result
     }
-    fn file(&self, path: &Path, buffer: &mut [u8]) -> io::Result<i32> {
+    fn file(
+        &self,
+        path: &Path,
+        buffer: &mut [u8],
+        copies: Option<&mut HashSet<[u8; 32]>>,
+    ) -> io::Result<i32> {
         use std::os::fd::AsRawFd;
         let mut f = fs::OpenOptions::new()
             .read(true)
@@ -107,17 +118,12 @@ impl Engine {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let name = CString::new(path.as_os_str().as_bytes())?;
+        let mut content = [0u8; 32];
         let mut ctx = [0u64; 32];
         let c = ctx.as_mut_ptr().cast();
         let mut key = [0u8; 32];
         unsafe {
-            if CC_SHA256_Init(c) != 1
-                || CC_SHA256_Update(
-                    c,
-                    name.as_ptr().cast(),
-                    name.as_bytes_with_nul().len() as u32,
-                ) != 1
-            {
+            if CC_SHA256_Init(c) != 1 {
                 return Ok(3);
             }
             loop {
@@ -129,7 +135,16 @@ impl Engine {
                     return Ok(3);
                 }
             }
-            if CC_SHA256_Final(key.as_mut_ptr(), c) != 1 {
+            if CC_SHA256_Final(content.as_mut_ptr(), c) != 1
+                || CC_SHA256_Init(c) != 1
+                || CC_SHA256_Update(
+                    c,
+                    name.as_ptr().cast(),
+                    name.as_bytes_with_nul().len() as u32,
+                ) != 1
+                || CC_SHA256_Update(c, content.as_ptr(), 32) != 1
+                || CC_SHA256_Final(key.as_mut_ptr(), c) != 1
+            {
                 return Ok(3);
             }
         }
@@ -141,6 +156,11 @@ impl Engine {
             return Ok(3);
         }
         if self.cache(&key, -1) {
+            return Ok(-1);
+        }
+        let mut pool = copies.filter(|_| m.mode() & 0o111 == 0);
+        if pool.as_ref().is_some_and(|set| set.contains(&content)) {
+            self.cache(&key, 0);
             return Ok(-1);
         }
         let mut virus = ptr::null();
@@ -167,9 +187,33 @@ impl Engine {
         } else if status != 0 {
             return Ok(3);
         }
+        if status == 0 {
+            if let Some(seen) = pool.as_mut() {
+                seen.insert(content);
+            }
+        }
         self.cache(&key, status);
         Ok(status)
     }
+}
+fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<Vec<PathBuf>> {
+    paths.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+    let mut keys = HashMap::new();
+    let mut groups: Vec<Vec<PathBuf>> = Vec::new();
+    for (size, path) in paths.drain(..) {
+        let raw = path.as_os_str().as_bytes();
+        if unsafe { guard::klar_data_copy(raw.as_ptr(), raw.len()) } != 0 {
+            let index = *keys
+                .entry((size, path.file_name().unwrap_or_default().to_owned()))
+                .or_insert(groups.len());
+            if index < groups.len() {
+                groups[index].push(path);
+                continue;
+            }
+        }
+        groups.push(vec![path]);
+    }
+    groups
 }
 fn main() -> io::Result<()> {
     let base = match std::env::args().nth(1).as_deref() {
@@ -229,7 +273,7 @@ fn main() -> io::Result<()> {
             stack.push(PathBuf::from(OsStr::from_bytes(&raw)));
         }
         let (mut count, mut hits, mut errors) = (0, 0, 0);
-        let mut links=0usize;
+        let mut links = 0usize;
         let mut pending = Vec::new();
         while let Some(p) = stack.pop() {
             let Ok(m) = fs::symlink_metadata(&p) else {
@@ -280,4 +324,42 @@ fn main() -> io::Result<()> {
         io::stdout().flush()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn clean(
+        _: i32,
+        _: *const c_char,
+        _: *mut *const c_char,
+        _: Ptr,
+        _: Ptr,
+        _: *mut u32,
+    ) -> i32 {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        0
+    }
+    #[test]
+    fn copies_still_read_and_verified() {
+        let root = std::env::temp_dir().join(format!("klar-copy-{}", std::process::id()));
+        let paths = ["a", "b", "c"].map(|name| root.join(name).join("file.3mf"));
+        for p in &paths {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"1234").unwrap();
+        }
+        let engine = Engine {
+            engine: ptr::null_mut(),
+            scan: clean,
+            table: Mutex::new(vec![0; av::SLOTS * 33]),
+        };
+        let batch = || paths.iter().map(|p| (4, p.clone())).collect::<Vec<_>>();
+        assert_eq!(engine.batch(&mut batch()), (1, 2, 0));
+        assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+        fs::write(&paths[1], b"4321").unwrap();
+        assert_eq!(engine.batch(&mut batch()), (1, 2, 0));
+        assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
