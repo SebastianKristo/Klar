@@ -90,9 +90,13 @@ struct Gem:Shape {
         }
         var p=Path()
         let n=a == .guarding ? 8 : a == .apps ? 6:4
-        let pts=(0..<n).map{i -> CGPoint in
-            let angle=2*Double.pi*Double(i)/Double(n)+Double.pi/Double(n)
-            return .init(x:r.midX+cos(angle)*r.width*0.54,y:r.midY+sin(angle)*r.height*0.54)
+        var pts=[CGPoint]()
+        let step=CGFloat.pi/CGFloat(n)
+        for i in 0..<n {
+            let angle=CGFloat(2*i+1)*step
+            let x:CGFloat=r.midX+cos(angle)*r.width*0.54
+            let y:CGFloat=r.midY+sin(angle)*r.height*0.54
+            pts.append(CGPoint(x:x,y:y))
         }
         func mid(_ i:Int)->CGPoint {let u=pts[i],v=pts[(i+1)%n];return .init(x:(u.x+v.x)/2,y:(u.y+v.y)/2)}
         p.move(to:mid(n-1))
@@ -149,8 +153,8 @@ struct Hero:View {
                 .rotationEffect(.degrees(reduce ? 0:swing ? 3:-3))
                 .shadow(color:a.tint.opacity(0.35),radius:swing ? 32:19,y:14)}
         }.frame(width:335,height:258).offset(y:swing ? -4:2)
-        .rotation3DEffect(.degrees(reduce ? 0:tilt.x*11),axis:(x:0,y:1,z:0),perspective:0.38)
-        .rotation3DEffect(.degrees(reduce ? 0:tilt.y * -9),axis:(x:1,y:0,z:0),perspective:0.38)
+        .rotation3DEffect(.degrees(reduce ? 0:Double(tilt.x)*11),axis:(x:0,y:1,z:0),perspective:0.38)
+        .rotation3DEffect(.degrees(reduce ? 0:Double(tilt.y) * -9),axis:(x:1,y:0,z:0),perspective:0.38)
         .onContinuousHover{event in
             guard !reduce else{return}
             withAnimation(.spring(duration:0.32,bounce:0.11)){
@@ -206,7 +210,7 @@ struct SparkBurst:View {
         ZStack{
             if !reduced {
                 ForEach(0..<20){i in
-                    let angle=Double(i)*2.39996
+                    let angle=CGFloat(i)*2.39996
                     let r=burst ? CGFloat(100+i%5*21):38
                     Image(systemName:"sparkle").font(.system(size:CGFloat(6+i%9)))
                         .foregroundStyle(i%3==0 ? Color.mint:.white)
