@@ -21,6 +21,10 @@ with tempfile.TemporaryDirectory() as tmp:
     source = (root / 'Core/av_worker.rs').read_text()
     original = 'PathBuf::from(format!("{base}/var/lib/clamav"))'
     assert source.count(original) == 1
+    shutil.copy(root / 'Endpoint/verdict.rs', work)
+    hook = 'let status = unsafe { av::verdict(status, virus) };'
+    assert source.count(hook) == 1
+    source = 'mod verdict;\n' + source.replace(hook, hook + (root / 'Endpoint/probe.rs').read_text())
     (work / 'worker.rs').write_text(source.replace(original, 'PathBuf::from("testdb")'))
     subprocess.run(['rustc', '--edition', '2021', '-O', 'worker.rs'], cwd=work, check=True)
     archive = work / 'sample.zip'
@@ -29,8 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
             z.writestr('nested/sample.txt', data)
     request = os.fsencode(archive).hex() + '\n'
     env = dict(os.environ, CVD_CERTS_DIR=str(brew / 'etc/clamav/certs'))
-    with subprocess.Popen(['./worker', str(brew)], cwd=work, text=True, env=env,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+    with (work / 'probe.log').open('w') as log, subprocess.Popen(['./worker', str(brew)], cwd=work, text=True, env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log) as worker:
         def expect(response, alert=False):
             worker.stdin.write(request)
             worker.stdin.flush()
@@ -47,4 +51,6 @@ with tempfile.TemporaryDirectory() as tmp:
         signature.write_text(signature.read_text() + '\n')
         expect('RELOAD')
         assert worker.wait(timeout=10) == 0
+    decisions = [s for s in (work / 'probe.log').read_text().splitlines() if s.startswith('verified decision')]
+    assert decisions == ['verified decision 0', 'verified decision 1', 'verified decision 1'], decisions
     print('OK: archive, cache, changed file, repeat alert, signature reload')

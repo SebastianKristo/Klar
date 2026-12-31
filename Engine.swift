@@ -338,52 +338,68 @@ final class Scanner {
             }
         }
         let overlap=mode == .smart && check && plan.isSuperset(of:[.clean,.guarding])
+        let phases=mode == .smart ? parts.filter{plan.contains($0)} : [mode]
+        func remaining(){
+            for a in phases where a != .guarding && a != .clean {
+                if Task.isCancelled{return}
+                if combined && a == .files {continue}
+                progress(a,rows)
+                switch a {
+                case .speed:
+                    inspectAgents()
+                    for dir in ["/Library/LaunchAgents","/Library/LaunchDaemons"] {add(URL(fileURLWithPath:dir),"Bakgrunnstjenester")}
+                    for line in command("/bin/ps",["-axo","pid=,rss=,%cpu=,comm="]).split(separator:"\n") {
+                        let p=line.split(separator:" ",maxSplits:3)
+                        if p.count==4,let rss=Int64(p[1]),rss>10000 {
+                            rows.append(Entry(URL(fileURLWithPath:String(p[3])),"Prosesser",rss*1024,"PID \(p[0]) • \(p[2]) % CPU"))
+                        }
+                    }
+                case .apps:
+                    if mode != .smart {apps(a);leftoverCandidates()}
+                    if combined {files(root,.smart,limit,days){progress(.files,self.rows)}}
+                    else {files(root,a,limit,days)}
+                case .files:files(root,mode,limit,days)
+                case .lens:
+                    for u in list(root){
+                        if Task.isCancelled{return}
+                        let v=try? u.resourceValues(forKeys:keys)
+                        let allow=v?.isRegularFile==true && u.path.hasPrefix(home.path+"/") && !u.path.hasPrefix(home.path+"/Library/") && !u.path.contains(".app/")
+                        rows.append(Entry(u,"Plassbruk",size(u),"",allow))
+                    }
+                case .cloud:
+                    for dir in list(home.appendingPathComponent("Library/CloudStorage"))+[home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")] {add(dir,dir.lastPathComponent)}
+                default:break
+                }
+            }
+        }
         func inspect(){
+            var advanced=false
             let result=Shield.inspect(home.appendingPathComponent("Downloads"),duringScan:{
                 if overlap {
                     clean()
                     progress(.guarding,self.rows)
                 }
                 if !Task.isCancelled {self.apps(.guarding,incremental:mode == .smart)}
+                // Only this thread mutates Scanner. Keep the pipe request
+                // in flight while running the rest of the selected plan.
+                if mode == .smart && !Task.isCancelled {
+                    advanced=true
+                    remaining()
+                    if !Task.isCancelled {progress(.guarding,self.rows)}
+                }
             }){self.update?($0)}
             antivirus=result.0
             rows+=result.1
+            if mode == .smart && !advanced {remaining()}
         }
-        for a in (mode == .smart ? parts.filter{plan.contains($0)} : [mode]) {
-            if Task.isCancelled{return}
-            if overlap && a == .guarding {continue}
-            if combined && a == .files {continue}
-            progress(a,rows)
-            switch a {
-            case .clean:if overlap {inspect()} else {clean()}
-            case .guarding:
-                if check && !Task.isCancelled {inspect()} else {apps(a,incremental:mode == .smart)}
-            case .speed:
-                inspectAgents()
-                for dir in ["/Library/LaunchAgents","/Library/LaunchDaemons"] {add(URL(fileURLWithPath:dir),"Bakgrunnstjenester")}
-                for line in command("/bin/ps",["-axo","pid=,rss=,%cpu=,comm="]).split(separator:"\n") {
-                    let p=line.split(separator:" ",maxSplits:3)
-                    if p.count==4,let rss=Int64(p[1]),rss>10000 {
-                        rows.append(Entry(URL(fileURLWithPath:String(p[3])),"Prosesser",rss*1024,"PID \(p[0]) • \(p[2]) % CPU"))
-                    }
-                }
-            case .apps:
-                if mode != .smart {apps(a);leftoverCandidates()}
-                if combined {files(root,.smart,limit,days){progress(.files,self.rows)}}
-                else {files(root,a,limit,days)}
-            case .files:files(root,mode,limit,days)
-            case .lens:
-                for u in list(root){
-                    if Task.isCancelled{return}
-                    let v=try? u.resourceValues(forKeys:keys)
-                    let allow=v?.isRegularFile==true && u.path.hasPrefix(home.path+"/") && !u.path.hasPrefix(home.path+"/Library/") && !u.path.contains(".app/")
-                    rows.append(Entry(u,"Plassbruk",size(u),"",allow))
-                }
-            case .cloud:
-                for dir in list(home.appendingPathComponent("Library/CloudStorage"))+[home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")] {add(dir,dir.lastPathComponent)}
-            default:break
-            }
+        if !Task.isCancelled && phases.contains(.clean) {
+            progress(.clean,rows)
+            if !overlap {clean()}
         }
+        if !Task.isCancelled && phases.contains(.guarding) {
+            if !overlap {progress(.guarding,rows)}
+            if check {inspect()} else {apps(.guarding,incremental:mode == .smart);remaining()}
+        } else if !Task.isCancelled {remaining()}
         rows.sort{$0.size>$1.size}
     }
 }

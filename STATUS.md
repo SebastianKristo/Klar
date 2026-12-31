@@ -1,8 +1,15 @@
-# Klar 4.9.0 for Mac og Windows (testutgave)
+# Klar 4.10.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.10.0
+
+- Smart pleie på Mac kan kjøre ytelses- og filkontrollene mens ClamAV arbeider. Den venter fortsatt på antivirusresultatet før den blir ferdig.
+- Rust kontrollerer at antall skannede filer, gjenbrukte svar, feil og utelatte lenker stemmer med hver arbeidsliste. Dette avdekker manglende svar, men sier ingenting om mapper som ikke kunne leses eller filer som aldri ble lagt i kø.
+- Windows sjekker filstørrelsen etter åpning. Begge plattformer rapporterer filer over 400 MiB som ufullstendige.
+- En separat test kobler et ufarlig ClamAV-funn til beslutningsregelen for kjøring. Den installerte appen overvåker filendringer når du har valgt dette. Den stopper ikke programmer før kjøring.
 
 ## Nytt i 4.9.0
 

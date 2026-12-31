@@ -68,6 +68,7 @@ impl Engine {
         if paths.is_empty() {
             return (0, 0, 0);
         }
+        let expected = paths.len();
         let groups = group_paths(paths);
         let cursor = AtomicUsize::new(0);
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
@@ -123,6 +124,8 @@ impl Engine {
                 }
             }
         }
+        assert_eq!(guard::klar_batch_complete(expected as u32, result.0 as u32,
+            result.1 as u32, result.2 as u32, 0), 1, "incomplete antivirus batch");
         paths.clear();
         result
     }
@@ -138,7 +141,7 @@ impl Engine {
             .custom_flags(0x100 | 4)
             .open(path)?; // Darwin O_NOFOLLOW | O_NONBLOCK
         let m = f.metadata()?;
-        if !m.is_file() || m.len() > 400 * 1024 * 1024 {
+        if !m.is_file() || guard::klar_av_size_allowed(m.len()) == 0 {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let name = CString::new(path.as_os_str().as_bytes())?;

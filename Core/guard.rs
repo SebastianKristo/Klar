@@ -328,3 +328,26 @@ fn directory_scope_and_deadline() {
     assert_eq!(klar_guard_deadline(100, 10000, 2000), 10100);
     assert_eq!(klar_guard_deadline(u64::MAX, u64::MAX, 100), u64::MAX);
 }
+
+// The same upper bound as CL_ENGINE_MAX_FILESIZE. An over-limit file
+// is incomplete, never clean, even if it grew after enumeration.
+#[no_mangle]
+pub extern "C" fn klar_av_size_allowed(size: u64) -> u32 {
+    (size <= 400 * 1024 * 1024) as u32
+}
+
+// Each queued item must land in exactly one bucket, also after retries.
+#[no_mangle]
+pub extern "C" fn klar_batch_complete(expected: u32, scanned: u32, reused: u32, errors: u32, links: u32) -> u32 {
+    let reported = scanned as u64 + reused as u64 + errors as u64 + links as u64;
+    (reported == expected as u64) as u32
+}
+
+#[test]
+fn every_queued_file_must_be_accounted_for() {
+    assert_eq!(klar_batch_complete(4, 1, 1, 1, 1), 1);
+    assert_eq!(klar_batch_complete(5, 1, 1, 1, 1), 0);
+    assert_eq!(klar_batch_complete(0, u32::MAX, 1, 0, 0), 0);
+    assert_eq!(klar_av_size_allowed(400 << 20), 1);
+    assert_eq!(klar_av_size_allowed((400 << 20) + 1), 0);
+}

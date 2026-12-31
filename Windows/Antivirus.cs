@@ -46,8 +46,8 @@ internal sealed class VirusEngine {
     sealed class CopyState {internal bool Clean;}
     int Check(FileInfo f,List<string> threats,IncrementalHash sha,byte[] buffer,
         System.Collections.Concurrent.ConcurrentDictionary<(string,string),CopyState> copies){
-        if(f.Length>400L*1024*1024)return 2;
         using var input=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
+        if(Native.klar_av_size_allowed((ulong)input.Length)==0)return 2;
         var path=Encoding.UTF8.GetBytes(f.FullName+"\0");
         bool share=input.Length>=262144 && Native.klar_data_copy(path,(nuint)(path.Length-1))!=0;
         if(!share)sha.AppendData(path);
@@ -95,6 +95,7 @@ internal sealed class VirusEngine {
         var batch=new List<FileInfo>();
         void Flush(){
             if(batch.Count==0)return;
+            int s=scanned,c=cached,e0=skipped,l=links;
             var copies=new System.Collections.Concurrent.ConcurrentDictionary<(string,string),CopyState>();
             ulong largest=0;
             if(!filesOnly && batch.Count>1){
@@ -129,6 +130,8 @@ internal sealed class VirusEngine {
                     }
                 }
             });
+            if(Native.klar_batch_complete((uint)batch.Count,(uint)(scanned-s),(uint)(cached-c),(uint)(skipped-e0),(uint)(links-l))==0)
+                throw new IOException("Ufullstendig filregnskap i ClamAV.");
             batch.Clear();
         }
         if(filesOnly)foreach(var path in paths)batch.Add(new FileInfo(path));
