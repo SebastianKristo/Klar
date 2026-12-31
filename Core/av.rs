@@ -30,10 +30,9 @@ pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
         return engine;
     }
     let mut signatures = 0;
-    // Disable the library's independent cache. Only reuse verified SHA-256
-    // results in the current database generation.
-    if (api.set)(engine, 25, 1) != 0
-        || (api.set)(engine, 0, 1024 * 1024 * 1024) != 0
+    // Leave ClamAV's native archive cache at its default. Klar's outer
+    // SHA-256 cache is scoped to the same worker and database generation.
+    if (api.set)(engine, 0, 1024 * 1024 * 1024) != 0
         || (api.set)(engine, 1, 400 * 1024 * 1024) != 0
         || (api.load)(db, engine, &mut signatures, 0x200a) != 0
         || signatures == 0
