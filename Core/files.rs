@@ -249,3 +249,40 @@ fn flags() {
         assert_eq!(unsafe { klar_win_flags(v.as_ptr(), v.len(), 1, 0.) }, want);
     }
 }
+
+// Applies only to bulk cleanup. A person may still inspect individual items.
+#[no_mangle]
+pub unsafe extern "C" fn klar_review_only(path: *const u8, n: usize) -> bool {
+    if path.is_null() || n == 0 {
+        return true;
+    }
+    let path = core::slice::from_raw_parts(path, n);
+    path.split(|c| *c == b'/' || *c == b'\\').any(|component| {
+        [
+            b"spotify".as_slice(),
+            b"gradle",
+            b"mobilesync",
+            b".xcarchive",
+        ]
+        .iter()
+        .any(|key| {
+            component
+                .windows(key.len())
+                .any(|w| w.eq_ignore_ascii_case(key))
+        }) || component.eq_ignore_ascii_case(b"Archives")
+            || component.eq_ignore_ascii_case(b"iOS DeviceSupport")
+    })
+}
+#[test]
+fn bulk_exclusions() {
+    for path in [
+        "com.spotify.client",
+        "/Developer/Xcode/Archives/2026",
+        "/cache/.gradle",
+        "MobileSync/Backup",
+        "test.xcarchive",
+    ] {
+        assert!(unsafe { klar_review_only(path.as_ptr(), path.len()) });
+    }
+    assert!(!unsafe { klar_review_only(b"logs".as_ptr(), 4) });
+}

@@ -10,6 +10,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Rust checks
         run: |
+          rustc --edition 2021 --test Core/av.rs -o "$RUNNER_TEMP/av-tests"
+          "$RUNNER_TEMP/av-tests"
           rustc --edition 2021 --test Tests/core.rs -o "$RUNNER_TEMP/core-tests"
           "$RUNNER_TEMP/core-tests"
           rustc --edition 2021 --cfg klar_helper --test Core/fan.rs -o "$RUNNER_TEMP/fan-tests"
@@ -51,3 +53,16 @@ jobs:
           Pop-Location
           dotnet run -c Release --project WindowsTests/Check.csproj
           if ($LASTEXITCODE) { throw 'new scan' }
+      - name: Time clean, cached and changed files with isolated ClamAV test signatures
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP clam.zip
+          Invoke-WebRequest https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.win.x64.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4') { throw 'Unexpected archive' }
+          $dir = Join-Path $env:RUNNER_TEMP clam
+          Expand-Archive $zip $dir
+          $lib = Get-ChildItem $dir -Recurse -Filter '*clamav.dll' | Select-Object -First 1
+          if (!$lib) { throw 'ClamAV library missing' }
+          Copy-Item Tests/VirusTime.cs WindowsTests/Program.cs -Force
+          dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName
+          if ($LASTEXITCODE) { throw 'ClamAV test failed' }

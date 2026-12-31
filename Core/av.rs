@@ -1,0 +1,121 @@
+// libclamav 1.4/1.5 public C ABI. Keep the engine and its positive-clean
+// cache inside a disposable worker process, never in the UI process.
+use core::ffi::{c_char, c_void};
+type Ptr = *mut c_void;
+#[repr(C)]
+pub struct Api {
+    init: unsafe extern "C" fn(u32) -> i32,
+    new: unsafe extern "C" fn() -> Ptr,
+    load: unsafe extern "C" fn(*const c_char, Ptr, *mut u32, u32) -> i32,
+    compile: unsafe extern "C" fn(Ptr) -> i32,
+    version: unsafe extern "C" fn() -> *const c_char,
+    set: unsafe extern "C" fn(Ptr, i32, i64) -> i32,
+    free: unsafe extern "C" fn(Ptr) -> i32,
+    scan: unsafe extern "C" fn(*const c_char, *mut *const c_char, Ptr, Ptr, *mut u32) -> i32,
+}
+#[no_mangle]
+pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
+    let v = (api.version)();
+    if v.is_null()
+        || *v != 49
+        || *v.add(1) != 46
+        || !matches!(*v.add(2), 52 | 53)
+        || *v.add(3) != 46
+        || (api.init)(0) != 0
+    {
+        return core::ptr::null_mut();
+    }
+    let engine = (api.new)();
+    if engine.is_null() {
+        return engine;
+    }
+    let mut signatures = 0;
+    // Disable the library's independent cache. Only reuse verified SHA-256
+    // results in the current database generation.
+    if (api.set)(engine, 25, 1) != 0
+        || (api.set)(engine, 0, 1024 * 1024 * 1024) != 0
+        || (api.set)(engine, 1, 400 * 1024 * 1024) != 0
+        || (api.load)(db, engine, &mut signatures, 0x200a) != 0
+        || signatures == 0
+        || (api.compile)(engine) != 0
+    {
+        (api.free)(engine);
+        return core::ptr::null_mut();
+    }
+    engine
+}
+pub fn options() -> [u32; 5] {
+    // Heuristics, all supported parsers, report exceeded scan limits.
+    [4, 0x1fff, 4, 0, 0]
+}
+#[no_mangle]
+pub unsafe extern "C" fn klar_av_file(
+    api: &Api,
+    engine: Ptr,
+    path: *const c_char,
+    virus: *mut *const c_char,
+) -> i32 {
+    (api.scan)(
+        path,
+        virus,
+        core::ptr::null_mut(),
+        engine,
+        options().as_mut_ptr(),
+    )
+}
+pub const SLOTS: usize = 65536;
+#[no_mangle]
+pub unsafe extern "C" fn klar_av_cache(table: *mut u8, key: *const u8, status: i32) -> i32 {
+    if table.is_null() || key.is_null() {
+        return 0;
+    }
+    let key = core::slice::from_raw_parts(key, 32);
+    let slot = u16::from_le_bytes([key[0], key[1]]) as usize;
+    let mut target = slot;
+    for i in 0..8 {
+        let candidate = (slot + i) % SLOTS;
+        let record = core::slice::from_raw_parts(table.add(candidate * 33), 33);
+        if record[32] == 0 {
+            target = candidate;
+            continue;
+        }
+        if (0..32).all(|j| record[j] == key[j]) {
+            if status == -1 {
+                return 1;
+            }
+            target = candidate;
+            break;
+        }
+    }
+    if status == -1 {
+        return 0;
+    }
+    let record = core::slice::from_raw_parts_mut(table.add(target * 33), 33);
+    if status != 0 {
+        record[32] = 0;
+        return 0;
+    }
+    for i in 0..32 {
+        record[i] = key[i];
+    }
+    record[32] = 1;
+    1
+}
+#[cfg(test)]
+#[test]
+fn exact_clean_only() {
+    let mut table = vec![0; SLOTS * 33];
+    let mut key = [0; 32];
+    let mut cache = |k: &[u8; 32], s| unsafe { klar_av_cache(table.as_mut_ptr(), k.as_ptr(), s) };
+    assert_eq!(cache(&key, -1), 0);
+    assert_eq!(cache(&key, 0), 1);
+    key[31] = 1;
+    assert_eq!(cache(&key, -1), 0);
+    key[31] = 0;
+    assert_eq!(cache(&key, -1), 1);
+    for error in [1, 2, 42] {
+        cache(&key, 0);
+        assert_eq!(cache(&key, error), 0);
+        assert_eq!(cache(&key, -1), 0);
+    }
+}

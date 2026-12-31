@@ -1,6 +1,7 @@
 import Foundation
 @main struct ScanTime {
     static func main() {
+        for _ in 1...(CommandLine.arguments.count==1 ? 2 : 1) {
         let scanner = Scanner()
         let path = CommandLine.arguments.dropFirst().first
         let root = path.map { URL(fileURLWithPath:$0) } ?? home.appendingPathComponent("Downloads")
@@ -14,5 +15,6 @@ import Foundation
         print("seconds",elapsed,"rows",scanner.rows.count,"skipped",scanner.skipped,"passes",scanner.filePasses)
         print("duplicates",scanner.rows.filter{$0.group=="Duplikater"}.count,scanner.antivirus)
         if path != nil { print("file bytes",scanner.rows.filter{$0.group=="Andre filer"}.reduce(Int64(0)){$0+$1.size}) }
+        }
     }
 }

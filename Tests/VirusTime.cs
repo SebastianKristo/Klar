@@ -1,0 +1,34 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Diagnostics;
+using KlarWin;
+
+var root=OperatingSystem.IsMacOS()?Directory.CreateDirectory(Path.Combine("/private/tmp",Guid.NewGuid().ToString())):Directory.CreateTempSubdirectory();
+try{
+    var db=root.CreateSubdirectory("database").FullName;
+    var dir=root.CreateSubdirectory("files").FullName;
+    var signature=Path.Combine(db,"local.ndb");
+    string marker="KLAR-LAB-ONLY-MARKER-4123456";
+    File.WriteAllText(signature,"Klar.Test:0:*:"+Convert.ToHexString(Encoding.ASCII.GetBytes(marker))+"\n");
+    for(int i=0;i<6000;i++)File.WriteAllText(Path.Combine(dir,i+".txt"),"Ordinary harmless file for testing "+i);
+    var clock=Stopwatch.StartNew();
+    var av=new VirusEngine(args[0],db);
+    void Check(string expected){
+        string result=av.Run(dir);
+        Console.WriteLine($"KlarAV ms={clock.ElapsedMilliseconds} {result.Split('\n')[0]}");
+        if(!result.Contains(expected)||result.Contains("ufullstendig"))throw new Exception("Unexpected result: "+result);
+        clock.Restart();
+    }
+    Check("6000 skannet • 0 gjenbrukt • 0 funn");
+    Check("0 skannet • 6000 gjenbrukt • 0 funn");
+    var sample=Path.Combine(dir,"0.txt");
+    var saved=File.GetLastWriteTimeUtc(sample);
+    File.WriteAllText(sample,marker.PadRight((int)new FileInfo(sample).Length));
+    File.SetLastWriteTimeUtc(sample,saved);
+    Check("1 skannet • 5999 gjenbrukt • 1 funn");
+    Check("1 skannet • 5999 gjenbrukt • 1 funn");
+    File.AppendAllText(signature,"\n");
+    Check("RELOAD");
+}finally{root.Delete(true);}

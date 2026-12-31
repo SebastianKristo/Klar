@@ -62,3 +62,4 @@ int64_t klar_version_key(const uint8_t *,size_t);
 size_t klar_plot(const double *,size_t,double,double *,size_t);
 double klar_process_cpu(uint64_t before,uint64_t after,double elapsed,double hz,uint32_t cores);
 size_t klar_leaders(const double *values,size_t count,uint32_t *ids,size_t capacity);
+bool klar_review_only(const uint8_t *path,size_t length);

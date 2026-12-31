@@ -11,12 +11,18 @@ enum Shield {
     }
     static func inspect(_ folder:URL, duringScan:()->Void = {}, progress:(String)->Void)->(String,[Entry]){
         guard let bin=Utility.binary("clamscan") else{duringScan();return ("ClamAV mangler",[])}
+        var ran=false
+        progress("ClamAV • "+folder.lastPathComponent)
+        if let report=ResidentAV.shared.scan([folder],during:{ran=true;duringScan()}) {
+            return (report.summary,report.findings)
+        }
+        if Task.isCancelled {return ("Avbrutt",[])}
         let task=Process(),pipe=Pipe()
         task.executableURL=URL(fileURLWithPath:bin)
         task.arguments=["--recursive","--exclude-dir=[.]Klar-Karantene$","--infected","--follow-dir-symlinks=0","--follow-file-symlinks=0",folder.path]
         task.standardOutput=pipe;task.standardError=pipe;task.standardInput=FileHandle.nullDevice
         progress("ClamAV • "+folder.lastPathComponent)
-        do {try task.run()} catch {duringScan();return (error.localizedDescription,[])}
+        do {try task.run()} catch {if !ran {duringScan()};return (error.localizedDescription,[])}
         let state=Collector()
         let drain=DispatchGroup()
         drain.enter()
@@ -25,7 +31,7 @@ enum Shield {
             drain.leave()
         }
         // Run app signature checks while the separate ClamAV process reads Downloads.
-        duringScan()
+        if !ran {duringScan()}
         if task.isRunning {progress("ClamAV • "+folder.lastPathComponent)}
         while task.isRunning {
             if Task.isCancelled {task.terminate();break}

@@ -6,6 +6,8 @@ mkdir -p $app/{MacOS,Resources}
 cp Info.plist $app/
 cp Sounds/*.wav $app/Resources/
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+MACOSX_DEPLOYMENT_TARGET=14.0 rustc --edition 2021 -O Core/av_worker.rs -o $app/MacOS/KlarAV
+codesign --force -s - $app/MacOS/KlarAV
 MACOSX_DEPLOYMENT_TARGET=14.0 rustc --edition 2021 --cfg klar_helper -O Core/fan.rs -o $app/MacOS/KlarFan
 codesign --force -s - $app/MacOS/KlarFan
 export KLAR_FAN_HASH=$(/usr/bin/openssl dgst -sha256 -r $app/MacOS/KlarFan | /usr/bin/cut -d ' ' -f 1)

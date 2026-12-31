@@ -53,6 +53,7 @@ enum Utility:String,CaseIterable,Identifiable {
         switch self {
         case .antivirus,.definitions:
             guard let bin=Self.binary(self == .antivirus ? "clamscan":"freshclam") else{return LocalResult(status:-1,output:"ClamAV mangler. Installer og konfigurer ClamAV med FreshClam før skanning. Ingen viruskontroll ble utført.")}
+            if self == .antivirus,let r=ResidentAV.shared.scan([URL(fileURLWithPath:path)]) {return r.local}
             return LocalResult.run(bin,self == .antivirus ? ["--recursive","--infected","--follow-dir-symlinks=0","--follow-file-symlinks=0",path]:[])
         case .updates:
             guard let brew=Self.binary("brew") else{return LocalResult(status:-1,output:"Homebrew ble ikke funnet.")}
@@ -234,7 +235,7 @@ extension Model {
                 let batch=Array(files.dropFirst(start).prefix(40))
                 watchStatus="Skanner "+String(batch.count)+" nye eller endrede filer …"
                 let result=await Task.detached(priority:.utility){
-                    LocalResult.run(bin,["--infected","--follow-file-symlinks=0","--follow-dir-symlinks=0"]+batch.map(\.path))
+                    ResidentAV.shared.scan(batch)?.local ?? LocalResult.run(bin,["--infected","--follow-file-symlinks=0","--follow-dir-symlinks=0"]+batch.map(\.path))
                 }.value
                 if Task.isCancelled{return}
                 if result.status==0 || result.status==1 {await changes.acknowledge(batch)}

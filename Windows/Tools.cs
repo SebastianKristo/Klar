@@ -13,7 +13,7 @@ public partial class Main {
     void Apps(object sender,RoutedEventArgs e)=>ToolsWindow(false);
     void Security(object sender,RoutedEventArgs e)=>ToolsWindow(true);
     void ToolsWindow(bool protection){
-        string title=protection?"Microsoft Defender":"Programoppdateringer";
+        string title=protection?"Beskyttelse":"Programoppdateringer";
         var stack=new StackPanel{Margin=new Thickness(22)};
         var window=new Window{Owner=this,Title=title,Width=680,Height=495,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
@@ -24,7 +24,7 @@ public partial class Main {
         header.Children.Add(new TextBlock{Text=title,FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center});
         stack.Children.Add(header);
         stack.Children.Add(new TextBlock{Margin=new Thickness(5,14,5,12),TextWrapping=TextWrapping.Wrap,
-            Text=protection?"Les lokal status. Start en skanning eller se karantene i Windows-sikkerhet.":
+            Text=protection?"Les Defender-status eller skann Nedlastinger med lokal ClamAV. Ingen filer fjernes.":
             "WinGet kontakter pakkekilden når du søker. Ingen programmer installeres eller fjernes."});
         var output=new TextBox{IsReadOnly=true,IsReadOnlyCaretVisible=true,FontFamily=new FontFamily("Consolas"),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
@@ -50,7 +50,19 @@ public partial class Main {
             catch(Exception ex){output.Text=ex.Message;}
             finally{query.IsEnabled=true;}
         };
-        if(protection)Add("Windows-sikkerhet ↗",()=>Open("windowsdefender:"));
+        if(protection){
+            var scan=Add("ClamAV • Nedlastinger",()=>{});
+            scan.Click+=async (_,_)=>{
+                scan.IsEnabled=query.IsEnabled=false;
+                output.Text="Kontrollerer Nedlastinger … Lukk vinduet for å avbryte.";
+                var clock=Stopwatch.StartNew();
+                try{output.Text=await Antivirus.Run(Downloads(),lifetime.Token)+$"\n{clock.Elapsed.TotalSeconds:N2} s";}
+                catch(OperationCanceledException){output.Text="Avbrutt";}
+                catch(Exception ex){output.Text=ex.Message;}
+                finally{scan.IsEnabled=query.IsEnabled=true;}
+            };
+            Add("Windows-sikkerhet ↗",()=>Open("windowsdefender:"));
+        }
         else{
             Add("Installerte apper ↗",()=>Open("ms-settings:appsfeatures"));
             Add("Oppstart ↗",()=>Open("ms-settings:startupapps"));

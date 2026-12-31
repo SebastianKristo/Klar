@@ -83,7 +83,13 @@ struct Highlights:View {
     func amount(_ key:String)->String {bytes(group(key).reduce(Int64(0)){$0+$1.size})}
     func show(_ key:String=""){m.query="";m.filter=key;m.detail=a}
     func clean(_ key:String){
-        m.selected=Set(group(key).filter(\.allowed).map(\.url))
+        let eligible=group(key).filter { entry in
+            guard entry.allowed else{return false}
+            return entry.url.path.utf8CString.withUnsafeBytes { buffer in
+                !klar_review_only(buffer.bindMemory(to:UInt8.self).baseAddress,buffer.count-1)
+            }
+        }
+        m.selected=Set(eligible.map(\.url))
         if m.selected.isEmpty {show(key)} else {m.reviewing=true}
     }
     var heading:String {

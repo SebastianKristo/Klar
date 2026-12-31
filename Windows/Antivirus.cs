@@ -1,0 +1,136 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Linq;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace KlarWin;
+
+// Runs only in an isolated child with private stdin/stdout. Rust owns the
+// libclamav ABI. A database change ends the worker and drops its entire cache.
+internal sealed class VirusEngine {
+    [DllImport("klar_core")] static extern IntPtr klar_av_open(IntPtr[] api,[MarshalAs(UnmanagedType.LPUTF8Str)]string db);
+    [DllImport("klar_core")] static extern int klar_av_file(IntPtr[] api,IntPtr engine,[MarshalAs(UnmanagedType.LPUTF8Str)]string file,out IntPtr virus);
+    [DllImport("klar_core")] static extern int klar_av_cache(IntPtr table,byte[] key,int status);
+    readonly IntPtr[] api;
+    readonly IntPtr engine;
+    readonly byte[] table=GC.AllocateArray<byte>(65536*33,pinned:true);
+    readonly string db;
+    readonly string generation;
+    string Stamp(){
+        var rows=new DirectoryInfo(db).GetFileSystemInfos().OrderBy(x=>x.Name,StringComparer.Ordinal);
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach(var x in rows){
+            if(x is not FileInfo f || (f.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Ukjent databaseformat.");
+            hash.AppendData(Encoding.UTF8.GetBytes(f.Name+"\0"));
+            using var stream=f.OpenRead();
+            hash.AppendData(SHA256.HashData(stream));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+    internal VirusEngine(string library,string database){
+        db=database;generation=Stamp();
+        var lib=NativeLibrary.Load(library,typeof(VirusEngine).Assembly,
+            DllImportSearchPath.UseDllDirectoryForDependencies|DllImportSearchPath.System32);
+        string[] names=["cl_init","cl_engine_new","cl_load","cl_engine_compile","cl_retver","cl_engine_set_num","cl_engine_free","cl_scanfile"];
+        api=names.Select(n=>NativeLibrary.GetExport(lib,n)).ToArray();
+        engine=klar_av_open(api,db);
+        if(engine==IntPtr.Zero)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
+    }
+    int Check(FileInfo f,List<string> threats){
+        if(f.Length>400L*1024*1024)return 2;
+        using var input=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
+        using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData(Encoding.UTF8.GetBytes(f.FullName+"\0"));
+        sha.AppendData(SHA256.HashData(input));
+        var key=sha.GetHashAndReset();
+        var cache=Marshal.UnsafeAddrOfPinnedArrayElement(table,0);
+        if(klar_av_cache(cache,key,-1)==1)return -1;
+        int code=klar_av_file(api,engine,f.FullName,out var label);
+        if(code==1){
+            string name=Marshal.PtrToStringUTF8(label)??"";
+            if(name.Length==0 || name.StartsWith("Heuristics.Limits.Exceeded",StringComparison.Ordinal))return 2;
+            threats.Add(f.FullName+" • "+name);
+        }
+        if(code==0)klar_av_cache(cache,key,0);
+        GC.KeepAlive(table);
+        return code==1?1:code==0?0:2;
+    }
+    internal string Run(string root){
+        if(Stamp()!=generation)return "RELOAD";
+        var threats=new List<string>();
+        var stack=new Stack<DirectoryInfo>();
+        stack.Push(new DirectoryInfo(root));
+        int scanned=0,cached=0,skipped=0;
+        while(stack.TryPop(out var dir)){
+            try{
+                if(!Scan.Safe(dir)){skipped++;continue;}
+                foreach(var item in dir.EnumerateFileSystemInfos()){
+                    try{
+                        if(!Scan.Safe(item)){skipped++;continue;}
+                        if(item is DirectoryInfo d){stack.Push(d);continue;}
+                        switch(Check((FileInfo)item,threats)){
+                            case -1:cached++;break;
+                            case 0:case 1:scanned++;break;
+                            default:skipped++;break;
+                        }
+                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
+                }
+            }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
+        }
+        if(Stamp()!=generation)return "RELOAD";
+        return $"ClamAV • {scanned} skannet • {cached} gjenbrukt • {threats.Count} funn\n{skipped} hoppet over"+(skipped>0?" • ufullstendig kontroll":"")+"\n"+string.Join("\n",threats);
+    }
+}
+
+internal static class Antivirus {
+    static Process? worker;
+    static readonly SemaphoreSlim gate=new(1);
+    static readonly Timer idle=new(_=>{if(gate.Wait(0)){try{Stop();}finally{gate.Release();}}});
+    internal static void Serve(){
+        try{
+            var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV");
+            var dll=new[]{"libclamav.dll","clamav.dll"}.Select(n=>Path.Combine(root,n)).FirstOrDefault(File.Exists);
+            var db=Path.Combine(root,"database");
+            if(dll==null||!Directory.Exists(db))throw new IOException("Installer ClamAV i Program Files og oppdater database-mappen med FreshClam.");
+            var av=new VirusEngine(dll,db);
+            while(Console.ReadLine() is string line){
+                var result=av.Run(JsonSerializer.Deserialize<string>(line)??throw new IOException());
+                Console.WriteLine(JsonSerializer.Serialize(result));
+                if(result=="RELOAD")return;
+            }
+        }catch(Exception e){Console.WriteLine(JsonSerializer.Serialize("Skanning feilet. "+e.Message));}
+    }
+    static void Stop(){
+        try{if(worker is {HasExited:false})worker.Kill();}catch(InvalidOperationException){}
+        worker?.Dispose();worker=null;
+    }
+    internal static async Task<string> Run(string folder,CancellationToken token){
+        await gate.WaitAsync(token);
+        try{
+            idle.Change(Timeout.Infinite,Timeout.Infinite);
+            for(int attempt=0;attempt<2;attempt++){
+                if(worker==null||worker.HasExited){
+                    Stop();
+                    worker=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--klar-av-worker"){
+                        CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true
+                    })??throw new IOException();
+                }
+                await worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(folder));
+                var line=await worker.StandardOutput.ReadLineAsync(token);
+                if(line==null)throw new IOException("ClamAV avsluttet uten resultat.");
+                var response=JsonSerializer.Deserialize<string>(line)??throw new IOException();
+                if(response!="RELOAD")return response;
+                Stop();
+            }
+            throw new IOException("Virusdatabasen er i endring. Prøv igjen.");
+        }catch{Stop();throw;}
+        finally{idle.Change(TimeSpan.FromMinutes(15),Timeout.InfiniteTimeSpan);gate.Release();}
+    }
+}
