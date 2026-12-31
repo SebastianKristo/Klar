@@ -54,7 +54,7 @@ final class ResidentAV: @unchecked Sendable {
         let base=URL(fileURLWithPath:tool).deletingLastPathComponent().deletingLastPathComponent().path
         let p=Process(), toWorker=Pipe(), fromWorker=Pipe()
         p.executableURL=exe.deletingLastPathComponent().appendingPathComponent("KlarAV")
-        p.arguments=[base]
+        p.arguments=(borrow && self === Self.shared) ? [base,"--foreground"] : [base]
         p.environment=["CVD_CERTS_DIR":base+"/etc/clamav/certs","PATH":"/usr/bin:/bin"]
         p.standardInput=toWorker; p.standardOutput=fromWorker; p.standardError=FileHandle.nullDevice
         try p.run()
@@ -75,15 +75,24 @@ final class ResidentAV: @unchecked Sendable {
         generation+=1
         do {try start(borrow:false);scheduleStop()} catch {stop()}
     }
-    private func scheduleStop() {
+    private func scheduleStop(since:TimeInterval=ProcessInfo.processInfo.systemUptime, after:UInt32=60) {
         let id=generation
         let timer=DispatchWorkItem { [weak self] in
             guard let self else{return}
             self.lock.lock();defer{self.lock.unlock()}
-            if id==self.generation {self.stop()}
+            guard id==self.generation, self.worker?.isRunning==true else {return}
+            var level:Int32=0
+            var size=MemoryLayout<Int32>.size
+            let valid=sysctlbyname("kern.memorystatus_vm_pressure_level",&level,&size,nil,0)==0
+            let pressure:UInt32 = valid && level==1 ? 0 : valid && level==4 ? 2 : 1
+            let prefs=UserDefaults.standard
+            let enabled=prefs.bool(forKey:"checkFiles") || prefs.bool(forKey:"watch")
+            let age=UInt64(max(0,ProcessInfo.processInfo.systemUptime-since))
+            let delay=klar_av_idle_seconds(age,pressure,enabled ? 1:0)
+            if delay==0 {self.stop()} else {self.scheduleStop(since:since,after:delay)}
         }
         idle=timer
-        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+900,execute:timer)
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+Double(after),execute:timer)
     }
     private func decode(_ s:Substring)->String? {
         let a=Array(s.utf8)

@@ -19,6 +19,8 @@ use std::{
 };
 type Ptr = *mut c_void;
 extern "C" {
+    fn pthread_get_qos_class_np(thread: Ptr, class: *mut u32, relative: *mut i32) -> i32;
+    fn pthread_self() -> Ptr;
     fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
     fn dlopen(name: *const c_char, flags: i32) -> Ptr;
     fn dlsym(handle: Ptr, name: *const c_char) -> Ptr;
@@ -277,7 +279,19 @@ fn main() -> io::Result<()> {
             ]
             .map(sym),
         );
-        let engine = av::klar_av_open(&api, CString::new(db.as_os_str().as_bytes())?.as_ptr());
+        let db_path = CString::new(db.as_os_str().as_bytes())?;
+        // Only raise the priority of a synchronous user request. Speculative
+        // preparation and live events stay at their inherited priority.
+        let mut previous = 0u32;
+        let mut relative = 0i32;
+        let raised = std::env::args().nth(2).as_deref() == Some("--foreground")
+            && pthread_get_qos_class_np(pthread_self(), &mut previous, &mut relative) == 0
+            && previous != 0 && previous < 0x19
+            && pthread_set_qos_class_self_np(0x19, 0) == 0;
+        let engine = av::klar_av_open(&api, db_path.as_ptr());
+        if raised {
+            pthread_set_qos_class_self_np(previous, relative);
+        }
         if engine.is_null() {
             return Ok(());
         }

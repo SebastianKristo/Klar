@@ -351,3 +351,26 @@ fn every_queued_file_must_be_accounted_for() {
     assert_eq!(klar_av_size_allowed(400 << 20), 1);
     assert_eq!(klar_av_size_allowed((400 << 20) + 1), 0);
 }
+
+// How long until an idle engine should be checked again? Never used on a
+// busy worker. Re-evaluate spare memory before extending a warm session.
+#[no_mangle]
+pub extern "C" fn klar_av_idle_seconds(age: u64, pressure: u32, enabled: u32) -> u32 {
+    let limit = match (pressure, enabled) {
+        (2, _) => 300,
+        (0, 1) => 3600,
+        _ => 900,
+    };
+    u64::saturating_sub(limit, age).min(60) as u32
+}
+
+#[test]
+fn warm_engine_expires_under_pressure_and_never_lives_forever() {
+    assert_eq!(klar_av_idle_seconds(900, 0, 1), 60);
+    assert_eq!(klar_av_idle_seconds(900, 0, 0), 0);
+    assert_eq!(klar_av_idle_seconds(899, 1, 1), 1);
+    assert_eq!(klar_av_idle_seconds(900, 1, 1), 0);
+    assert_eq!(klar_av_idle_seconds(300, 2, 1), 0);
+    assert_eq!(klar_av_idle_seconds(3600, 0, 1), 0);
+    assert_eq!(klar_av_idle_seconds(u64::MAX, 0, 1), 0);
+}

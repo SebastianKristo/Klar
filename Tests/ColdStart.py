@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
         print(exe, flush=True)
         (folder / '123.txt').write_text('Ordinary harmless file for testing 123')
         start = monotonic()
-        with subprocess.Popen([exe, str(brew)], text=True, env=env, stdin=subprocess.PIPE,
+        with subprocess.Popen([exe, str(brew), "--foreground"], text=True, env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as worker:
             for label, expected in [('load','0 0'),('first','6000 0'),('repeat','0 6000'),('changed','1 5999')]:
                 if label == 'changed':

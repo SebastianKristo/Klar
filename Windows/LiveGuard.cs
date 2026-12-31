@@ -16,6 +16,7 @@ public partial class Main {
     CancellationTokenSource? guardJob;
     string guardStatus="Utvidet filkontroll er av";
     void SetGuard(bool enabled,bool? all=null,bool? external=null){
+        Antivirus.Monitoring=false;
         guardJob?.Cancel();
         guardJob=null;
         guardStatus="Utvidet filkontroll er av";
@@ -27,6 +28,7 @@ public partial class Main {
             if(external==true)File.WriteAllText(ExternalPath,"1");
             if(external==false)File.Delete(ExternalPath);
             File.WriteAllText(GuardPath,"1");
+            Antivirus.Monitoring=true;
             guardJob=new();
             _=WatchVolumes(guardJob.Token);
         }catch(Exception ex){guardStatus=ex.Message;}

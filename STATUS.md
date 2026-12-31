@@ -6,7 +6,7 @@ Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. 
 
 ## Nytt i 4.11.0
 
-- Når du har aktivert virussøk på Mac, kan Klar laste inn signaturene når hovedvinduet åpnes. Filovervåking kan også starte motoren. På Windows starter forberedelsen når du åpner Beskyttelse med lokal ClamAV-database. Dette bruker CPU og minne før skanningen. En ledig motor avsluttes etter 15 minutter.
+- Når du har aktivert virussøk på Mac, kan Klar laste inn signaturene når hovedvinduet åpnes. Filovervåking kan også starte motoren. På Windows starter forberedelsen når du åpner Beskyttelse med lokal ClamAV-database. Dette bruker CPU og minne før skanningen. Rust vurderer minnetrykket hvert minutt. En ledig motor avsluttes normalt etter 15 minutter, etter 5 minutter ved kritisk minnetrykk eller etter opptil én time med aktivert overvåking eller virussøk på Mac og god plass i minnet.
 - Manuell skanning og filovervåking kan begge overta en ledig motor. Pågående skanninger beholder sin egen motor.
 - Rust bestemmer rekkefølgen på antivirusjobbene. Testen i `python3 Tests/ColdStart.py` måler databaseoppstart, første skanning av 6 000 midlertidige filer, gjentatt skanning og kontroll etter én endring på Mac.
 
@@ -78,7 +78,7 @@ Rust klassifiserer filhendelser på begge plattformer. Det inkluderer skript, in
 
 ## Antivirusmotor fra 4.2.0
 
-Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og den enkle nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport og avsluttes etter 15 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
+Klar starter en egen lokal ClamAV-prosess ved behov. Den deles av Smart pleie, manuelle virussøk og den enkle nedlastingskontrollen på Mac. På Windows velger du Beskyttelse → ClamAV • Nedlastinger. Defender-status leses når Beskyttelse åpnes. Motoren har ingen nettverksport og avsluttes etter 5–60 minutter uten oppdrag eller når Klar lukkes helt. Den daglige Mac-jobben bruker fortsatt clamscan.
 
 Krever lokal ClamAV 1.4 eller 1.5 med oppdatert database. På Mac brukes Homebrew under /opt/homebrew eller /usr/local, med clamscan som reserve. Windows leter etter libclamav.dll eller clamav.dll og mappen database i Program Files\\ClamAV. Windows-pakken inneholder ikke ClamAV eller signaturfiler.
 

@@ -148,7 +148,32 @@ internal sealed class Antivirus {
     Process? worker;
     readonly SemaphoreSlim gate=new(1);
     readonly Timer idle;
-    Antivirus()=>idle=new Timer(_=>{if(gate.Wait(0)){try{Stop();}finally{gate.Release();}}});
+    long inactiveSince;
+    internal static volatile bool Monitoring;
+    Antivirus()=>idle=new Timer(_=>CheckIdle());
+    void Arm(){
+        inactiveSince=Environment.TickCount64;
+        idle.Change(TimeSpan.FromMinutes(1),Timeout.InfiniteTimeSpan);
+    }
+    void CheckIdle(){
+        // A simultaneous Prepare may hold the gate briefly without
+        // scheduling a new timer. A real scan always re-arms on exit.
+        if(!gate.Wait(0)){
+            idle.Change(TimeSpan.FromMinutes(1),Timeout.InfiniteTimeSpan);
+            return;
+        }
+        try{
+            if(worker==null)return;
+            var memory=GC.GetGCMemoryInfo();
+            var ratio=memory.HighMemoryLoadThresholdBytes>0 ?
+                (double)memory.MemoryLoadBytes/memory.HighMemoryLoadThresholdBytes : 0;
+            uint pressure=ratio>=1?2u:ratio>0 && ratio<0.8?0u:1u;
+            var age=(ulong)Math.Max(0,Environment.TickCount64-inactiveSince)/1000;
+            uint seconds=Native.klar_av_idle_seconds(age,pressure,Monitoring?1u:0u);
+            if(seconds==0)Stop();
+            else idle.Change(TimeSpan.FromSeconds(seconds),Timeout.InfiniteTimeSpan);
+        }finally{gate.Release();}
+    }
     internal static void Serve(){
         try{
             var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV");
@@ -188,7 +213,7 @@ internal sealed class Antivirus {
             try{
                 if(background.worker is {HasExited:false})return;
                 foreground.Start();
-                foreground.idle.Change(TimeSpan.FromMinutes(15),Timeout.InfiniteTimeSpan);
+                foreground.Arm();
             }finally{background.gate.Release();}
         }catch(Exception ex)when(ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception){
             foreground.Stop(); // The real request will retry and report any failure.
@@ -224,6 +249,6 @@ internal sealed class Antivirus {
             }
             throw new IOException("Virusdatabasen er i endring. Prøv igjen.");
         }catch{Stop();throw;}
-        finally{idle.Change(TimeSpan.FromMinutes(15),Timeout.InfiniteTimeSpan);gate.Release();}
+        finally{Arm();gate.Release();}
     }
 }

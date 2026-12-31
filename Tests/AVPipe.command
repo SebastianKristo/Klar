@@ -3,7 +3,8 @@
 set -eu
 cd "${0:A:h:h}"
 mkdir -p .checks/pipe
-swiftc ResidentAV.swift Tests/AVProbe.swift -o .checks/pipe/probe
+./Core/build.command
+swiftc -import-objc-header Core/scan.h .checks/libklar.a ResidentAV.swift Tests/AVProbe.swift -o .checks/pipe/probe
 cat > .checks/pipe/KlarAV <<'WORKER'
 #!/bin/sh
 read -r request
