@@ -59,6 +59,12 @@ jobs:
           Pop-Location
           dotnet run -c Release --project WindowsTests/Check.csproj
           if ($LASTEXITCODE) { throw 'new scan' }
+      - name: Load 4.3 antivirus baseline
+        uses: actions/checkout@v6
+        with:
+          ref: 16762d8f0971fdf1166f1789f67ffe28785adf37
+          path: antivirus43
+          persist-credentials: false
       - name: Time clean, cached and changed files with isolated ClamAV test signatures
         shell: pwsh
         run: |
@@ -73,5 +79,11 @@ jobs:
           dotnet clean WindowsTests/Check.csproj -c Release
           $env:CVD_CERTS_DIR = Join-Path $lib.DirectoryName certs
           if (!(Test-Path "$env:CVD_CERTS_DIR/clamav.crt")) { throw 'ClamAV certificate missing' }
+          Copy-Item Windows/klar_core.dll antivirus43/Windows/klar_core.dll
+          Copy-Item Tests/VirusTime.cs antivirus43/WindowsTests/Program.cs -Force
+          Write-Host 'Klar 4.3 antivirus baseline'
+          dotnet run -c Release --project antivirus43/WindowsTests/Check.csproj -- $lib.FullName
+          if ($LASTEXITCODE) { throw 'ClamAV baseline failed' }
+          Write-Host 'Current antivirus'
           dotnet run -c Release --project WindowsTests/Check.csproj -- $lib.FullName
           if ($LASTEXITCODE) { throw 'ClamAV test failed' }

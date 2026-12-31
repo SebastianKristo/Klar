@@ -6,6 +6,12 @@ using System.Collections.Generic;
 
 namespace KlarWin;
 internal static class Native {
+    [DllImport(Core)] static extern uint klar_guard_flags(byte[] path,nuint length);
+    [DllImport(Core)] internal static extern uint klar_guard_delay(uint flags);
+    internal static uint GuardFlags(string path){
+        var bytes=System.Text.Encoding.UTF8.GetBytes(path);
+        return klar_guard_flags(bytes,(nuint)bytes.Length);
+    }
     [DllImport(Core)] internal static extern double klar_process_cpu(ulong before,ulong after,double dt,double hz,uint cores);
     [DllImport(Core)] static extern nuint klar_leaders(double[] scores,nuint n,[Out] uint[] ids,nuint capacity);
     internal static IEnumerable<int> Leaders(double[] scores){

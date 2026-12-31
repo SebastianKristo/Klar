@@ -64,3 +64,5 @@ double klar_process_cpu(uint64_t before,uint64_t after,double elapsed,double hz,
 size_t klar_leaders(const double *values,size_t count,uint32_t *ids,size_t capacity);
 bool klar_review_only(const uint8_t *path,size_t length);
 uint32_t klar_guard_flags(const uint8_t *path,size_t length);
+
+uint32_t klar_guard_delay(uint32_t flags);

@@ -43,12 +43,12 @@ internal sealed class VirusEngine {
         engine=klar_av_open(api,db);
         if(engine==IntPtr.Zero)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
     }
-    int Check(FileInfo f,List<string> threats){
+    int Check(FileInfo f,List<string> threats,IncrementalHash sha,byte[] buffer){
         if(f.Length>400L*1024*1024)return 2;
-        using var input=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
-        using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var input=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
         sha.AppendData(Encoding.UTF8.GetBytes(f.FullName+"\0"));
-        sha.AppendData(SHA256.HashData(input));
+        int read;
+        while((read=input.Read(buffer))>0)sha.AppendData(buffer,0,read);
         var key=sha.GetHashAndReset();
         var cache=Marshal.UnsafeAddrOfPinnedArrayElement(table,0);
         lock(table){if(klar_av_cache(cache,key,-1)==1)return -1;}
@@ -68,25 +68,37 @@ internal sealed class VirusEngine {
         var threats=new List<string>();
         var stack=new Stack<DirectoryInfo>();
         if(!filesOnly)foreach(var root in paths)stack.Push(new DirectoryInfo(root));
-        int scanned=0,cached=0,skipped=0;
+        int scanned=0,cached=0,skipped=0,links=0;
         var batch=new List<FileInfo>();
         void Flush(){
             if(batch.Count==0)return;
-            Parallel.ForEach(batch,new ParallelOptions{MaxDegreeOfParallelism=Math.Min(4,Environment.ProcessorCount)},item=>{
-                try{
-                    if(!Scan.Safe(item)){Interlocked.Increment(ref skipped);return;}
-                    switch(Check(item,threats)){
-                        case -1:Interlocked.Increment(ref cached);break;
-                        case 0:case 1:Interlocked.Increment(ref scanned);break;
-                        default:Interlocked.Increment(ref skipped);break;
+            int next=-1;
+            Parallel.For(0,Math.Min(batch.Count,Math.Min(4,Environment.ProcessorCount)),worker=>{
+                using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var buffer=new byte[65536];
+                int i;
+                while((i=Interlocked.Increment(ref next))<batch.Count){
+                    var item=batch[i];
+                    try{
+                        if((item.Attributes&FileAttributes.ReparsePoint)!=0 && item.LinkTarget!=null){Interlocked.Increment(ref links);continue;}
+                        if(!Scan.Safe(item)){Interlocked.Increment(ref skipped);continue;}
+                        switch(Check(item,threats,sha,buffer)){
+                            case -1:Interlocked.Increment(ref cached);break;
+                            case 0:case 1:Interlocked.Increment(ref scanned);break;
+                            default:Interlocked.Increment(ref skipped);break;
+                        }
+                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){
+                        sha.GetHashAndReset();
+                        Interlocked.Increment(ref skipped);
                     }
-                }catch(Exception e)when(e is IOException or UnauthorizedAccessException){Interlocked.Increment(ref skipped);}
+                }
             });
             batch.Clear();
         }
         if(filesOnly)foreach(var path in paths)batch.Add(new FileInfo(path));
         while(stack.TryPop(out var dir)){
             try{
+                if(dir.LinkTarget!=null){links++;continue;}
                 if(!Scan.Safe(dir)){skipped++;continue;}
                 foreach(var item in dir.EnumerateFileSystemInfos()){
                     if(item is DirectoryInfo d){stack.Push(d);continue;}
@@ -98,7 +110,7 @@ internal sealed class VirusEngine {
         Flush();
         threats.Sort(StringComparer.Ordinal);
         if(Stamp()!=generation)return "RELOAD";
-        return $"ClamAV • {scanned} skannet • {cached} gjenbrukt • {threats.Count} funn\n{skipped} hoppet over"+(skipped>0?" • ufullstendig kontroll":"")+"\n"+string.Join("\n",threats);
+        return $"ClamAV • {scanned} skannet • {cached} gjenbrukt • {threats.Count} funn"+(links>0?$" • {links} lenker utelatt":"")+$"\n{skipped} hoppet over"+(skipped>0?" • ufullstendig kontroll":"")+"\n"+string.Join("\n",threats);
     }
 }
 

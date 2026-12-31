@@ -260,7 +260,7 @@ final class Scanner {
         if let code {status=SecStaticCodeCheckValidity(code,flags,nil)}
         return Entry(u,status==0 ? "Gyldig signatur":"Må undersøkes",0,status==0 ? "Signatur kontrollert":(SecCopyErrorMessageString(status,nil) as String? ?? "Feil \(status)"))
     }
-    func apps(_ mode:Area) {
+    func apps(_ mode:Area, incremental:Bool=false) {
         var signatures=[URL]()
         for dir in [URL(fileURLWithPath:"/Applications"),home.appendingPathComponent("Applications")] {
             for u in list(dir) where u.pathExtension=="app" {
@@ -285,14 +285,25 @@ final class Scanner {
                 }
             }
         }
-        for start in stride(from:0,to:signatures.count,by:4) {
+        guard !signatures.isEmpty else{return}
+        let cache=RecentSignatures.shared
+        let reusable=cache.begin(incremental)
+        let pending=signatures.filter{!reusable.contains($0.path)}
+        var verified=[String]()
+        defer{cache.end(verified)}
+        for u in signatures where reusable.contains(u.path) {
+            rows.append(Entry(u,"Tidligere kontrollert",0,"Gyldig ved forrige kontroll • ingen registrerte endringer. Velg Beskyttelse for ny kontroll."))
+        }
+        for start in stride(from:0,to:pending.count,by:4) {
             if Task.isCancelled{return}
-            let batch=Array(signatures.dropFirst(start).prefix(4))
+            let batch=Array(pending.dropFirst(start).prefix(4))
             let result=SignatureResults()
             DispatchQueue.concurrentPerform(iterations:batch.count){ i in
                 result.append(Self.signature(batch[i]))
             }
-            rows+=result.sorted()
+            let entries=result.sorted()
+            verified+=entries.filter{$0.group=="Gyldig signatur"}.map{$0.url.path}
+            rows+=entries
         }
     }
     func run(_ mode:Area,_ root:URL,_ limit:Int64,_ days:Int,_ progress:@escaping @Sendable (Area,[Entry])->Void) {
@@ -311,7 +322,7 @@ final class Scanner {
                     clean()
                     progress(.guarding,self.rows)
                 }
-                if !Task.isCancelled {self.apps(.guarding)}
+                if !Task.isCancelled {self.apps(.guarding,incremental:mode == .smart)}
             }){self.update?($0)}
             antivirus=result.0
             rows+=result.1
@@ -324,7 +335,7 @@ final class Scanner {
             switch a {
             case .clean:if overlap {inspect()} else {clean()}
             case .guarding:
-                if check && !Task.isCancelled {inspect()} else {apps(a)}
+                if check && !Task.isCancelled {inspect()} else {apps(a,incremental:mode == .smart)}
             case .speed:
                 inspectAgents()
                 for dir in ["/Library/LaunchAgents","/Library/LaunchDaemons"] {add(URL(fileURLWithPath:dir),"Bakgrunnstjenester")}

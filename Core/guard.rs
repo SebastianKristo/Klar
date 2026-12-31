@@ -17,6 +17,12 @@ fn flags(path: &[u8]) -> u32 {
             component,
             &[
                 b"LaunchAgents",
+                b"PrivilegedHelperTools",
+                b"StartupItems",
+                b"QuickLook",
+                b"Services",
+                b"Input Methods",
+                b"SystemExtensions",
                 b"LaunchDaemons",
                 b"Startup",
                 b"LoginItems",
@@ -28,6 +34,21 @@ fn flags(path: &[u8]) -> u32 {
         }
         file = component;
     }
+    if one(
+        file,
+        &[
+            b".zshrc",
+            b".zprofile",
+            b".zshenv",
+            b".bash_profile",
+            b".bashrc",
+            b".profile",
+            b"autorun.inf",
+            b"Microsoft.PowerShell_profile.ps1",
+        ],
+    ) {
+        result |= 4;
+    }
     let mut parts = file.rsplit(|c| *c == b'.');
     let ext = parts.next().unwrap_or_default();
     if let Some(inner) = parts.next() {
@@ -35,6 +56,33 @@ fn flags(path: &[u8]) -> u32 {
             ext,
             &[
                 b"exe",
+                b"cpl",
+                b"pif",
+                b"msc",
+                b"msixbundle",
+                b"appx",
+                b"appxbundle",
+                b"wsf",
+                b"wsh",
+                b"ws",
+                b"sct",
+                b"chm",
+                b"vba",
+                b"ps1xml",
+                b"psd1",
+                b"osascript",
+                b"scptd",
+                b"kext",
+                b"plugin",
+                b"bundle",
+                b"xpc",
+                b"action",
+                b"fish",
+                b"rb",
+                b"pl",
+                b"swift",
+                b"webloc",
+                b"ipa",
                 b"com",
                 b"dll",
                 b"sys",
@@ -75,7 +123,7 @@ fn flags(path: &[u8]) -> u32 {
                     inner,
                     &[
                         b"pdf", b"txt", b"jpg", b"jpeg", b"png", b"doc", b"docx", b"xlsx", b"mp4",
-                        b"rtf",
+                        b"gif", b"csv", b"zip", b"html", b"mov", b"mp3", b"heic", b"rtf",
                     ],
                 )
             {
@@ -87,7 +135,8 @@ fn flags(path: &[u8]) -> u32 {
             &[
                 b"zip", b"gz", b"tar", b"7z", b"rar", b"bz2", b"xz", b"iso", b"dmg", b"img",
                 b"xpi", b"crx", b"3mf", b"pdf", b"eml", b"doc", b"docx", b"docm", b"xls", b"xlsx",
-                b"xlsm", b"ppt", b"pptx", b"pptm", b"rtf",
+                b"xlsm", b"ppt", b"pptx", b"pptm", b"rtf", b"dotm", b"xltm", b"xlam", b"ppam",
+                b"potm", b"cab", b"vhd", b"vhdx",
             ],
         ) {
             result |= 2;
@@ -124,4 +173,29 @@ fn event_policy() {
     ] {
         assert_eq!(flags(s.as_bytes()), 0)
     }
+}
+
+// Earlier deadlines for startup changes and active content. A fresh write
+// restarts the quiet period. Age ordering limits starvation under heavy load.
+#[no_mangle]
+pub extern "C" fn klar_guard_delay(flags: u32) -> u32 {
+    if flags & 8 != 0 {
+        350
+    } else if flags & 4 != 0 {
+        500
+    } else if flags & 1 != 0 {
+        800
+    } else if flags & 2 != 0 {
+        1500
+    } else {
+        2000
+    }
+}
+#[test]
+fn deadline_policy() {
+    assert_eq!(klar_guard_delay(flags(b"Report.csv.CPL")), 350);
+    assert_eq!(klar_guard_delay(flags(b"/Users/test/.zprofile")), 500);
+    assert_eq!(klar_guard_delay(flags(b"script.wsf")), 800);
+    assert_eq!(klar_guard_delay(flags(b"data.xlam")), 1500);
+    assert_eq!(klar_guard_delay(flags(b"notes.txt")), 2000);
 }

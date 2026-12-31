@@ -9,7 +9,7 @@ cat > .checks/pipe/KlarAV <<'WORKER'
 read -r request
 echo 'D 1 0 0'
 read -r request
-echo 'D 0 1 0'
+echo 'D 0 1 0 4'
 read -r request
 echo 'D 1 0 0'
 read -r request

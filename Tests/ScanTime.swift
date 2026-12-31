@@ -13,6 +13,7 @@ import Foundation
         }
         let elapsed = ProcessInfo.processInfo.systemUptime-start
         print("seconds",elapsed,"rows",scanner.rows.count,"skipped",scanner.skipped,"passes",scanner.filePasses)
+        print("signatures",scanner.rows.filter{$0.group=="Gyldig signatur"}.count,"reused",scanner.rows.filter{$0.group=="Tidligere kontrollert"}.count)
         print("duplicates",scanner.rows.filter{$0.group=="Duplikater"}.count,scanner.antivirus)
         if path != nil { print("file bytes",scanner.rows.filter{$0.group=="Andre filer"}.reduce(Int64(0)){$0+$1.size}) }
         }

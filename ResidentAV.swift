@@ -12,10 +12,11 @@ final class ResidentAV: @unchecked Sendable {
     private var idle: DispatchWorkItem?
     private var generation = 0
     struct Result {
-        var files = 0, cached = 0, skipped = 0
+        var files = 0, cached = 0, skipped = 0, links = 0
         var findings = [Entry]()
         var summary: String {
-            let text = "ClamAV • \(files) skannet • \(cached) gjenbrukt • \(findings.count) funn"
+            var text = "ClamAV • \(files) skannet • \(cached) gjenbrukt • \(findings.count) funn"
+            if links>0 {text+=" • \(links) symbolske lenker utelatt"}
             return skipped > 0 ? text+" • \(skipped) ufullstendige" : text
         }
         var local: LocalResult {
@@ -93,7 +94,11 @@ final class ResidentAV: @unchecked Sendable {
                         data.removeSubrange(...end)
                         if line=="RELOAD" {stop();break readLoop}
                         let fields=line.split(separator:" ")
-                        if fields.count==4,fields[0]=="D",let n=Int(fields[1]),let hits=Int(fields[2]),let errors=Int(fields[3]),n>=result.findings.count,hits>=0,errors>=0 {
+                        if (4...5).contains(fields.count),fields[0]=="D",let n=Int(fields[1]),let hits=Int(fields[2]),let errors=Int(fields[3]),n>=result.findings.count,hits>=0,errors>=0 {
+                            if fields.count==5 {
+                                guard let count=Int(fields[4]),count>=0 else{throw CocoaError(.fileReadCorruptFile)}
+                                result.links=count
+                            }
                             result.files=n;result.cached=hits;result.skipped=errors
                             return result
                         }

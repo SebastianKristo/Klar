@@ -3,7 +3,10 @@ import AppKit
 @MainActor extension Model {
     func watchVolume() async {
         guard Shield.available else {watchStatus="Filkontroll av • ClamAV mangler";return}
-        guard let guardStream=LiveGuard(["/"]) else{watchStatus="Kunne ikke starte filkontroll";return}
+        guard let guardStream=LiveGuard(["/"],delay:{ path in
+            let flags=path.utf8CString.withUnsafeBytes{klar_guard_flags($0.bindMemory(to:UInt8.self).baseAddress,$0.count-1)}
+            return Double(klar_guard_delay(flags))/1000
+        }) else{watchStatus="Kunne ikke starte filkontroll";return}
         defer{withExtendedLifetime(guardStream){}}
         var total=0,missed=0
         var warning=""
@@ -46,7 +49,7 @@ import AppKit
                 } else if result.1>0 {missed+=result.1;warning="ClamAV utilgjengelig"}
             }
             watchStatus=warning.isEmpty ? "Overvåker • \(total) kontrollert • \(missed) ufullstendige" : warning
-            do {try await Task.sleep(for:.seconds(1))}catch{return}
+            do {try await Task.sleep(for:.milliseconds(350))}catch{return}
         }
     }
 }

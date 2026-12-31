@@ -1,16 +1,24 @@
-# Klar 4.3.0 for Mac og Windows
+# Klar 4.4.0 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
 
-## Nytt i 4.3.0
+## Nytt i 4.4.0
+
+Smart pleie på Mac kan gjenbruke tidligere gyldige appsignaturer i opptil fem minutter. Klar lytter etter endringer i programmappene i dette tidsrommet. Gjenbruk vises som «Tidligere kontrollert». En endring i appen, tap av hendelser eller utløpt tidsfrist krever ny kontroll. Velg Beskyttelse for å kontrollere alle signaturer på nytt. Den separate ClamAV-kontrollen leser fortsatt innholdet på nytt før gjenbruk.
+
+Rust henter mappeinformasjon i grupper på Mac, med vanlig kataloglesing som reserve. Windows gjenbruker lesebuffere og SHA-256-objekter per arbeider. Antivirusmotoren teller symbolske lenker separat og følger dem ikke. Feil ved lesing og størrelsesgrenser rapporteres fortsatt som ufullstendige.
+
+Filkontrollen prioriterer blant annet doble endelser, oppstartsmapper, skallprofiler, skript og Office-filer med makroer. Tidligste behandling etter siste skrivehendelse varierer fra 350 ms til 2 sekunder. En pågående skanning eller høy belastning kan gi lengre ventetid.
+
+## Filkontroll fra 4.3.0
 
 ClamAV kontrollerer opptil fire filer samtidig. Rust klassifiserer filhendelser på begge plattformer. Det inkluderer skript, installasjonsfiler, arkiver, dokumenter, oppstartsmapper, skjulte retningsskift i navn og doble endelser som bilde.jpg.exe. Mistenkelige navn gir en advarsel, ingen automatisk sletting.
 
 - Mac – slå på nedlastingskontroll og «Utvid filkontrollen til startdisken» i innstillingene. Klar følger tilgjengelige filer under / med FSEvents. Nedlastinger og valgte mapper inkluderer undermapper. Andre steder velges risikofiler og kjørbare filer. Skyfiler og symbolske lenker utelates.
 - Windows – åpne Beskyttelse, les Defender-status og velg kontroll av risikofiler på lokale disker. Klar følger faste stasjoner som var klare da kontrollen startet. Nedlastinger omfatter alle filtyper. Treff varsles via systemfeltet.
-- Begge – krever lokal ClamAV. Valget er av som standard. Klar samler hendelser i minst to sekunder etter skriving mens appen kjører. Ingen blokkering før åpning eller kjøring. Filer kan forsvinne før kontroll, være utilgjengelige eller falle ut ved høy belastning. Kjør manuelt søk ved tapte hendelser. Behold operativsystemets sanntidsvern aktivt.
+- Begge – krever lokal ClamAV. Valget er av som standard. Klar følger filhendelser mens appen kjører. Ingen blokkering før åpning eller kjøring. Filer kan forsvinne før kontroll, være utilgjengelige eller falle ut ved høy belastning. Kjør manuelt søk ved tapte hendelser. Behold operativsystemets sanntidsvern aktivt.
 
 ## Antivirusmotor fra 4.2.0
 

@@ -2,15 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Forms=System.Windows.Forms;
 
 namespace KlarWin;
 public partial class Main {
-    [DllImport("klar_core")] static extern uint klar_guard_flags(byte[] path,nuint length);
+
     static string GuardPath=>Path.Combine(Path.GetDirectoryName(welcomePath)!,"watch-volume");
     CancellationTokenSource? guardJob;
     string guardStatus="Utvidet filkontroll er av";
@@ -28,13 +26,15 @@ public partial class Main {
     }
     async Task WatchVolumes(CancellationToken token){
         var watchers=new List<FileSystemWatcher>();
-        var pending=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
+        var pending=new Dictionary<string,(long due,uint flags)>(StringComparer.OrdinalIgnoreCase);
         string downloads=Downloads().TrimEnd('\\')+"\\";
         int lost=0;
         void Queue(object sender,FileSystemEventArgs e){
+            var flags=Native.GuardFlags(e.FullPath);
+            if(flags==0&&!e.FullPath.StartsWith(downloads,StringComparison.OrdinalIgnoreCase))return;
             lock(pending){
                 if(pending.Count>=4096&&!pending.ContainsKey(e.FullPath)){Interlocked.Exchange(ref lost,1);return;}
-                pending[e.FullPath]=Environment.TickCount64;
+                pending[e.FullPath]=(Environment.TickCount64+Native.klar_guard_delay(flags),flags);
             }
         }
         try{
@@ -51,21 +51,22 @@ public partial class Main {
             if(watchers.Count==0)throw new IOException("Ingen tilgjengelige lokale disker");
             var last=await Antivirus.RunFiles([],token);
             bool alerted=false;
+            bool incomplete=false;
             while(!token.IsCancellationRequested){
                 if(!last.StartsWith("ClamAV • "))throw new IOException(last);
                 guardStatus=lost!=0?"Hendelser tapt. Kjør manuelt søk.":$"Overvåker {watchers.Count} disker • "+last.Split('\n')[0];
                 if(lost!=0&&!alerted){tray.ShowBalloonTip(5000,"Klar",guardStatus,Forms.ToolTipIcon.Warning);alerted=true;}
-                await Task.Delay(1200,token);
+                if(incomplete && lost==0)guardStatus="Ufullstendig filkontroll. Kjør manuelt søk.";
+                await Task.Delay(350,token);
                 var files=await Task.Run(()=>{
-                    string[] batch;
+                    (string path,uint flags)[] batch;
                     lock(pending){
-                        batch=pending.Where(p=>Environment.TickCount64-p.Value>=2000).Take(48).Select(p=>p.Key).ToArray();
-                        foreach(var path in batch)pending.Remove(path);
+                        var now=Environment.TickCount64;
+                        batch=pending.Where(p=>p.Value.due<=now).OrderBy(p=>p.Value.due)
+                            .Take(48).Select(p=>(p.Key,p.Value.flags)).ToArray();
+                        foreach(var file in batch)pending.Remove(file.path);
                     }
-                    return batch.Select(path=>{
-                        var bytes=Encoding.UTF8.GetBytes(path);
-                        return (path,flags:klar_guard_flags(bytes,(nuint)bytes.Length));
-                    }).Where(x=>(x.flags!=0||x.path.StartsWith(downloads,StringComparison.OrdinalIgnoreCase))&&File.Exists(x.path)).ToArray();
+                    return batch.Where(x=>File.Exists(x.path)).ToArray();
                 },token);
                 token.ThrowIfCancellationRequested();
                 if(files.Length==0)continue;
@@ -74,6 +75,10 @@ public partial class Main {
                 last=await Antivirus.RunFiles(files.Select(x=>x.path).ToArray(),token);
                 token.ThrowIfCancellationRequested();
                 var lines=last.Split('\n',3);
+                if(!incomplete && lines.Length>1 && lines[1].Contains("ufullstendig kontroll")){
+                    incomplete=true;
+                    tray.ShowBalloonTip(5000,"Klar • Ufullstendig kontroll",lines[1],Forms.ToolTipIcon.Warning);
+                }
                 if(lines.Length==3&&lines[2].Length>0)
                     tray.ShowBalloonTip(10000,"Klar • Mulig skadevare",lines[2][..Math.Min(220,lines[2].Length)],Forms.ToolTipIcon.Warning);
             }

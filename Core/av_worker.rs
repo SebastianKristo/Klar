@@ -229,6 +229,7 @@ fn main() -> io::Result<()> {
             stack.push(PathBuf::from(OsStr::from_bytes(&raw)));
         }
         let (mut count, mut hits, mut errors) = (0, 0, 0);
+        let mut links=0usize;
         let mut pending = Vec::new();
         while let Some(p) = stack.pop() {
             let Ok(m) = fs::symlink_metadata(&p) else {
@@ -257,6 +258,8 @@ fn main() -> io::Result<()> {
                     hits += h;
                     errors += e;
                 }
+            } else if m.file_type().is_symlink() {
+                links += 1;
             } else {
                 errors += 1
             }
@@ -273,7 +276,7 @@ fn main() -> io::Result<()> {
             println!("RELOAD");
             break;
         }
-        println!("D {count} {hits} {errors}");
+        println!("D {count} {hits} {errors} {links}");
         io::stdout().flush()?;
     }
     Ok(())

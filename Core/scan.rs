@@ -5,6 +5,9 @@ use std::{
     path::PathBuf,
 };
 
+#[cfg(target_os="macos")]
+mod bulk;
+
 /// The caller owns both pointers for the duration of this synchronous call.
 /// No file contents are opened. Hidden entries and symlinks match Klar's default walk.
 #[no_mangle]
@@ -20,9 +23,22 @@ pub unsafe extern "C" fn klar_size(
     let mut stack = vec![root];
     let mut total = 0i64;
     let mut missed = 0;
+    #[cfg(target_os="macos")]
+    let mut buffer=vec![0u8;65536];
     while let Some(dir) = stack.pop() {
         if stop() {
             return -1;
+        }
+        #[cfg(target_os="macos")]
+        {
+            let original=stack.len();
+            if let Some(bytes)=bulk::directory(&dir,&mut stack,&mut buffer,stop){
+                if bytes<0{return -1}
+                total=total.saturating_add(bytes);
+                continue;
+            }
+            // Retry only this directory via the portable walk on unsupported volumes.
+            stack.truncate(original);
         }
         let Ok(meta) = dir.symlink_metadata() else {
             missed += 1;

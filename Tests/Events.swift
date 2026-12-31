@@ -1,6 +1,11 @@
 import Foundation
 @main struct EventsTest {
     static func main() throws {
+        let urgent=GuardInbox(delay:{$0=="script" ? 0.35:2})
+        urgent.push("doc",now:0)
+        urgent.push("script",now:1)
+        precondition(urgent.take(now:1.5).0==["script"])
+        precondition(urgent.take(now:2).0==["doc"])
         let q=GuardInbox()
         q.push("a",now:1);q.push("a",now:2)
         precondition(q.take(now:3).0.isEmpty && q.take(now:4).0==["a"])
@@ -10,6 +15,11 @@ import Foundation
         let sub=dir.appendingPathComponent("nested")
         try FileManager.default.createDirectory(at:sub,withIntermediateDirectories:true)
         defer {try? FileManager.default.removeItem(at:dir)}
+        let cache=RecentSignatures([dir.path])
+        precondition(cache.begin(true).isEmpty)
+        cache.end([sub.path])
+        precondition(cache.begin(true).contains(sub.path))
+        cache.end([])
         let stream=LiveGuard([dir.path])!
         defer{withExtendedLifetime(stream){}}
         let file=sub.appendingPathComponent("test.pdf.command")
@@ -17,7 +27,12 @@ import Foundation
         writer.executableURL=URL(fileURLWithPath:"/usr/bin/touch");writer.arguments=[file.path]
         try writer.run();writer.waitUntilExit()
         for _ in 0..<50 {
-            if stream.inbox.take().0.contains(file.path){print("OK: nested file, debounce, overflow");return}
+            if stream.inbox.take().0.contains(file.path){
+                precondition(cache.begin(true).isEmpty)
+                cache.end([sub.path])
+                precondition(cache.begin(false).isEmpty)
+                cache.end([])
+                print("OK: nested file, debounce, overflow, invalidation, forced verification");return}
             Thread.sleep(forTimeInterval:0.2)
         }
         print("File event missing");exit(1)

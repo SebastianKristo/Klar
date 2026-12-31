@@ -16,7 +16,7 @@ extension Area {
     var categories:[String] {
         switch self {
         case .clean:return ["Verktøybuffer","Hurtigbuffer","Logger","Nettleserbuffer","E-postvedlegg","Papirkurv","iOS-kopier","Utviklerbuffer"]
-        case .guarding:return ["ClamAV-funn","Må undersøkes","Gyldig signatur","Tilgangsforespørsler"]
+        case .guarding:return ["ClamAV-funn","Må undersøkes","Gyldig signatur","Tidligere kontrollert","Tilgangsforespørsler"]
         case .speed:return ["Kontroller oppstart","Prosesser","Brukeragenter","Bakgrunnstjenester"]
         case .apps:return ["Installasjonsfiler","Mulige rester","Lokale appdata","Installerte apper","Tilknyttede filer"]
         case .files:return ["Duplikater","Lignende bilder","Andre filer","Gamle filer","Store filer","Lokale KI-modeller"]
