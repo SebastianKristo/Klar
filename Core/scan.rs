@@ -33,6 +33,8 @@ pub unsafe extern "C" fn klar_size_report(
     let mut missed = 0;
     #[cfg(target_os="macos")]
     let mut buffer=vec![0u8;65536];
+    #[cfg(target_os="macos")]
+    let mut split=false;
     while let Some(dir) = stack.pop() {
         if stop() {
             return -1;
@@ -40,9 +42,14 @@ pub unsafe extern "C" fn klar_size_report(
         #[cfg(target_os="macos")]
         {
             let original=stack.len();
-            if let Some(bytes)=bulk::directory(&dir,&mut stack,&mut buffer,stop){
+            if let Some(bytes)=bulk::directory(&dir,&mut stack,&mut buffer,||stop()){
                 if bytes<0{return -1}
                 total=total.saturating_add(bytes);
+                if !split && stack.len()>=64 {
+                    split=true;
+                    let Some(extra)=bulk::wide(&mut stack,stop) else{return -1};
+                    total=total.saturating_add(extra);
+                }
                 continue;
             }
             // Retry only this directory via the portable walk on unsupported volumes.

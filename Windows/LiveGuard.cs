@@ -11,9 +11,10 @@ public partial class Main {
 
     static string GuardPath=>Path.Combine(Path.GetDirectoryName(welcomePath)!,"watch-volume");
     static string AllPath=>GuardPath+"-all";
+    static string ExternalPath=>GuardPath+"-external";
     CancellationTokenSource? guardJob;
     string guardStatus="Utvidet filkontroll er av";
-    void SetGuard(bool enabled,bool? all=null){
+    void SetGuard(bool enabled,bool? all=null,bool? external=null){
         guardJob?.Cancel();
         guardJob=null;defenderStatus="Defender • ukjent";
         guardStatus="Utvidet filkontroll er av";
@@ -22,6 +23,8 @@ public partial class Main {
             Directory.CreateDirectory(Path.GetDirectoryName(GuardPath)!);
             if(all==true)File.WriteAllText(AllPath,"1");
             if(all==false)File.Delete(AllPath);
+            if(external==true)File.WriteAllText(ExternalPath,"1");
+            if(external==false)File.Delete(ExternalPath);
             File.WriteAllText(GuardPath,"1");
             guardJob=new();
             _=ObserveDefender(guardJob.Token);
@@ -51,7 +54,9 @@ public partial class Main {
     }
     async Task WatchVolumes(CancellationToken token){
         bool all=File.Exists(AllPath);
-        var watchers=new List<FileSystemWatcher>();
+        bool external=File.Exists(ExternalPath);
+        var watchers=new Dictionary<string,FileSystemWatcher>(StringComparer.OrdinalIgnoreCase);
+        var broken=new System.Collections.Concurrent.ConcurrentQueue<FileSystemWatcher>();
         var pending=new Dictionary<string,(long due,uint flags)>(StringComparer.OrdinalIgnoreCase);
         string downloads=Downloads().TrimEnd('\\')+"\\";
         int lost=0;
@@ -65,25 +70,58 @@ public partial class Main {
         }
         try{
             guardStatus="Starter filkontroll …";
-            foreach(var drive in DriveInfo.GetDrives()){
-                if(drive.DriveType!=DriveType.Fixed||!drive.IsReady)continue;
-                var w=new FileSystemWatcher(drive.Name){IncludeSubdirectories=true,InternalBufferSize=65536,
-                    NotifyFilter=NotifyFilters.FileName|NotifyFilters.LastWrite|NotifyFilters.Size};
-                watchers.Add(w);
-                w.Created+=Queue;w.Changed+=Queue;w.Renamed+=Queue;
-                w.Error+=(_,_)=>Interlocked.Exchange(ref lost,1);
-                w.EnableRaisingEvents=true;
+            long refresh=0;
+            uint failures=0;
+            int missing=0;
+            int pause=350;
+            void Refresh(){
+                var roots=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                missing=0;
+                foreach(var drive in DriveInfo.GetDrives()){
+                    try {
+                        if((drive.DriveType==DriveType.Fixed || (external && drive.DriveType==DriveType.Removable)) && drive.IsReady)
+                            roots.Add(drive.Name);
+                    }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){missing++;}
+                }
+                while(broken.TryDequeue(out var failed)){
+                    if(watchers.TryGetValue(failed.Path,out var current)&&current==failed){
+                        watchers.Remove(failed.Path);
+                        failed.Dispose();
+                    }
+                }
+                foreach(var key in watchers.Keys.Where(k=>!roots.Contains(k)).ToArray()){
+                    watchers[key].Dispose();watchers.Remove(key);
+                }
+                foreach(var root in roots){
+                    if(watchers.ContainsKey(root))continue;
+                    FileSystemWatcher? w=null;
+                    try{
+                        w=new FileSystemWatcher(root){IncludeSubdirectories=true,InternalBufferSize=65536,
+                            NotifyFilter=NotifyFilters.FileName|NotifyFilters.LastWrite|NotifyFilters.Size};
+                        w.Created+=Queue;w.Changed+=Queue;w.Renamed+=Queue;
+                        w.Error+=(sender,_)=>{Interlocked.Exchange(ref lost,1);broken.Enqueue((FileSystemWatcher)sender!);};
+                        w.EnableRaisingEvents=true;
+                        watchers.Add(root,w);
+                    }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or ArgumentException){
+                        w?.Dispose();missing++;
+                    }
+                }
+                failures=missing>0||watchers.Count==0 ? failures+1:0;
+                refresh=Environment.TickCount64+(failures==0?3000L:Native.klar_guard_poll(0,failures));
             }
-            if(watchers.Count==0)throw new IOException("Ingen tilgjengelige lokale disker");
+            Refresh();
             var last=await Antivirus.RunFiles([],token);
             bool alerted=false;
             bool incomplete=false;
             while(!token.IsCancellationRequested){
+                if(Environment.TickCount64>=refresh || !broken.IsEmpty)Refresh();
                 if(!last.StartsWith("ClamAV • "))throw new IOException(last);
                 guardStatus=lost!=0?"Hendelser tapt. Kjør manuelt søk.":$"Overvåker {watchers.Count} disker • "+last.Split('\n')[0];
                 if(lost!=0&&!alerted){tray.ShowBalloonTip(5000,"Klar",guardStatus,Forms.ToolTipIcon.Warning);alerted=true;}
                 if(incomplete && lost==0)guardStatus="Ufullstendig filkontroll. Kjør manuelt søk.";
-                await Task.Delay(350,token);
+                if(failures!=0)guardStatus+=" • Mangler disktilgang. Prøver på nytt.";
+                await Task.Delay(pause,token);
+                int taken=0;
                 var files=await Task.Run(()=>{
                     (string path,uint flags)[] batch;
                     lock(pending){
@@ -92,11 +130,17 @@ public partial class Main {
                         var snapshot=pending.ToArray();
                         var indices=Native.Due(snapshot.Select(p=>(double)p.Value.due).ToArray(),now);
                         batch=indices.Select(i=>(snapshot[i].Key,snapshot[i].Value.flags)).ToArray();
+                        taken=batch.Length;
                         foreach(var file in batch)pending.Remove(file.path);
                     }
-                    return batch.Where(x=>File.Exists(x.path)).ToArray();
+                    return batch.Where(x=>{
+                        try{return (File.GetAttributes(x.path)&FileAttributes.Directory)==0;}
+                        catch(Exception ex)when(ex is FileNotFoundException or DirectoryNotFoundException){return false;}
+                        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return true;}
+                    }).ToArray();
                 },token);
                 token.ThrowIfCancellationRequested();
+                pause=(int)Native.klar_guard_poll((uint)taken,0);
                 if(files.Length==0)continue;
                 var suspect=files.FirstOrDefault(x=>(x.flags&8)!=0).path;
                 if(suspect!=null)tray.ShowBalloonTip(5000,"Klar • Sjekk filnavn",suspect,Forms.ToolTipIcon.Warning);
@@ -115,6 +159,6 @@ public partial class Main {
                 guardStatus="Filkontroll stoppet. "+ex.Message;
                 tray.ShowBalloonTip(5000,"Klar",guardStatus,Forms.ToolTipIcon.Warning);
             }
-        }finally{foreach(var w in watchers)w.Dispose();}
+        }finally{foreach(var w in watchers.Values)w.Dispose();}
     }
 }

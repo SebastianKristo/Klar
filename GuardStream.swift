@@ -44,8 +44,8 @@ final class LiveGuard {
         FSEventStreamFlushSync(stream)
         return inbox.drain()
     }
-    init?(_ roots:[String],allEvents:Bool=false,delay:@escaping @Sendable (String)->Double={_ in 2}) {
-        inbox=GuardInbox(allEvents:allEvents,delay:delay)
+    init?(_ roots:[String],allEvents:Bool=false,shared:GuardInbox?=nil,delay:@escaping @Sendable (String)->Double={_ in 2}) {
+        inbox=shared ?? GuardInbox(allEvents:allEvents,delay:delay)
         var context=FSEventStreamContext(version:0,info:Unmanaged.passUnretained(inbox).toOpaque(),retain:{ p in
             _=Unmanaged<GuardInbox>.fromOpaque(p!).retain();return p
         },release:{p in Unmanaged<GuardInbox>.fromOpaque(p!).release()},copyDescription:nil)

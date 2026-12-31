@@ -1,8 +1,17 @@
-# Klar 4.6.0 for Mac og Windows
+# Klar 4.7.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.7.0
+
+Lenkene over følger den stabile utgaven. Testutgaver finnes under [utgivelser](https://github.com/SebastianKristo/Klar/releases).
+
+- På Mac kan utvidet filkontroll også følge synlige lokale volumer under /Volumes. På Windows kan du inkludere flyttbare disker. Velg dette separat i innstillingene for filkontroll. Klar ser etter tilkoblede disker mens overvåkingen kjører. Eldre filer på en disk må skannes manuelt.
+- Rust styrer ventetiden mellom grupper av hendelser. Etter en full gruppe sjekkes køen igjen etter 10 ms. Ventetiden for filer som fremdeles skrives til, er uendret. Windows prøver å starte mislykkede disklyttere på nytt. Ved tapte hendelser må disken skannes manuelt.
+- Mac bruker inntil tre lesetråder i brede mappetrær. Ved tidsavbrudd eller endringer under antiviruskontrollen prøver KlarAV én gang til. Bare fullførte kontroller uten funn kan gi treff i hurtigbufferen.
+- Filkontroll krever at Klar kjører, og skjer etter lagring. Den blokkerer ikke åpning eller kjøring og dekker ikke alle systemhendelser.
 
 ## Nytt i 4.6.0
 

@@ -54,7 +54,7 @@ pub fn directory(
     dir: &Path,
     stack: &mut Vec<PathBuf>,
     buffer: &mut [u8],
-    stop: extern "C" fn() -> bool,
+    stop: impl Fn() -> bool,
 ) -> Option<i64> {
     let handle = fs::OpenOptions::new()
         .read(true)
@@ -129,8 +129,65 @@ fn reads_actual_batches() {
         fs::write(dir.join(format!("æøå-{i}")), b"abc").unwrap();
     }
     let mut dirs = Vec::new();
-    let n = directory(&dir, &mut dirs, &mut [0; 1024], running);
+    let n = directory(&dir, &mut dirs, &mut [0; 1024], || running());
     fs::remove_dir_all(&dir).unwrap();
     assert_eq!(n, Some(300));
     assert_eq!(dirs, vec![dir.join("mappe")]);
+}
+
+// Split a wide frontier only once per walk. The caller polls cancellation
+// and handles every unsupported or unreadable directory via the normal path.
+pub fn wide(stack: &mut Vec<PathBuf>, stop: extern "C" fn() -> bool) -> Option<i64> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let cancelled = AtomicBool::new(false);
+    let cursor = AtomicUsize::new(0);
+    let roots = std::mem::take(stack);
+    let mut total = 0i64;
+    std::thread::scope(|scope| {
+        let run = || {
+            let mut buf = vec![0; 65536];
+            let mut todo = Vec::new();
+            let mut retry = Vec::new();
+            let mut bytes = 0i64;
+            let stopped = || cancelled.load(Ordering::Relaxed);
+            while !stopped() {
+                let Some(dir) = todo
+                    .pop()
+                    .or_else(|| roots.get(cursor.fetch_add(1, Ordering::Relaxed)).cloned())
+                else {
+                    break;
+                };
+                let original = todo.len();
+                match directory(&dir, &mut todo, &mut buf, stopped) {
+                    Some(n) if n >= 0 => bytes = bytes.saturating_add(n),
+                    Some(_) => break,
+                    None => {
+                        todo.truncate(original);
+                        retry.push(dir);
+                    }
+                }
+            }
+            (bytes, retry)
+        };
+        let jobs: Vec<_> = (0..3)
+            .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, run).ok())
+            .collect();
+        if jobs.is_empty() {
+            stack.extend_from_slice(&roots);
+            return Some(0);
+        }
+        while jobs.iter().any(|job| !job.is_finished()) {
+            if stop() {
+                cancelled.store(true, Ordering::Relaxed);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        for job in jobs {
+            let (n, mut failed) = job.join().unwrap();
+            total = total.saturating_add(n);
+            stack.append(&mut failed);
+        }
+        (!cancelled.load(Ordering::Relaxed)).then_some(total)
+    })
 }

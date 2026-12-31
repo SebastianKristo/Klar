@@ -43,3 +43,21 @@ fn check_index() {
     );
     assert_eq!(ix.image(original ^ 31, 5002), -1);
 }
+
+#[test]
+fn wide_tree_exact_counts() {
+    let base=std::env::temp_dir().join(format!("klar-wide-{}",std::process::id()));
+    fs::create_dir(&base).unwrap();
+    for i in 0..128 {
+        let d=base.join(i.to_string()).join("nested");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("bytes"),vec![1;i+1]).unwrap();
+        fs::write(d.join(".ignore"),b"hidden").unwrap();
+        symlink(&base,d.join("cycle")).unwrap();
+    }
+    let path=CString::new(base.as_os_str().as_encoded_bytes()).unwrap();
+    let mut errors=0;
+    let size=unsafe{core_scan::klar_size(path.as_ptr(),&mut errors,go)};
+    fs::remove_dir_all(base).unwrap();
+    assert_eq!((size,errors),(8256,0));
+}

@@ -72,21 +72,21 @@ impl Engine {
         let cursor = AtomicUsize::new(0);
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
         let threads = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(4) as usize;
-        let result = std::thread::scope(|scope| {
+        let retry = Mutex::new(Vec::new());
+        let mut result = std::thread::scope(|scope| {
             let jobs: Vec<_> = (0..threads)
                 .map(|_| {
                     scope.spawn(|| {
                         let mut buf = vec![0u8; 256 * 1024];
                         let mut stats = (0, 0, 0);
-                        while let Some(group) = groups.get(cursor.fetch_add(1, Ordering::Relaxed)) {
-                            // Only the highest-ranked group gets an elevated
-                            // QoS during a directory scan. Restore it for later work.
-                            let first = std::ptr::eq(group, &groups[0]) && groups.len() > 48;
-                            if first {
-                                unsafe {
-                                    pthread_set_qos_class_self_np(0x19, 0);
-                                }
+                        // Scoped workers exit at the end of this request. Live
+                        // events (up to 48) retain their background priority.
+                        if groups.len() > 48 {
+                            unsafe {
+                                pthread_set_qos_class_self_np(0x19, 0);
                             }
+                        }
+                        while let Some(group) = groups.get(cursor.fetch_add(1, Ordering::Relaxed)) {
                             let mut copies = HashSet::new();
                             for path in group {
                                 let pool = if group.len() > 1 {
@@ -97,12 +97,8 @@ impl Engine {
                                 match self.file(path, &mut buf, pool) {
                                     Ok(-1) => stats.1 += 1,
                                     Ok(0 | 1) => stats.0 += 1,
+                                    Ok(4) => retry.lock().unwrap().push(path),
                                     _ => stats.2 += 1,
-                                }
-                            }
-                            if first {
-                                unsafe {
-                                    pthread_set_qos_class_self_np(0x15, 0);
                                 }
                             }
                         }
@@ -114,6 +110,19 @@ impl Engine {
                 .map(|j| j.join().unwrap())
                 .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
         });
+        // Retry changed files and timeouts once, without competing workers.
+        // Reopen and hash again. Never reuse an incomplete verdict.
+        let retry = retry.into_inner().unwrap();
+        if !retry.is_empty() {
+            let mut buf = vec![0u8; 256 * 1024];
+            for path in retry {
+                match self.file(path, &mut buf, None) {
+                    Ok(-1) => result.1 += 1,
+                    Ok(0 | 1) => result.0 += 1,
+                    _ => result.2 += 1,
+                }
+            }
+        }
         paths.clear();
         result
     }
@@ -168,7 +177,7 @@ impl Engine {
                 && stamp(&m) == stamp(&fs::symlink_metadata(path)?))
         };
         if !stable(&f)? {
-            return Ok(3);
+            return Ok(4);
         }
         if self.cache(&key, -1) {
             return Ok(-1);
@@ -191,14 +200,20 @@ impl Engine {
             )
         };
         if !stable(&f)? {
-            return Ok(3);
+            return Ok(4);
         }
         if status == 1 && !virus.is_null() {
             let alert = unsafe { CStr::from_ptr(virus) }.to_bytes();
+            if alert.starts_with(b"Heuristics.Limits.Exceeded.MaxScanTime") {
+                return Ok(4);
+            }
             if alert.starts_with(b"Heuristics.Limits.Exceeded") {
                 return Ok(3);
             }
             println!("F {} {}", hex(name.as_bytes()), hex(alert));
+        } else if status == 21 {
+            // CL_ETIMEOUT
+            return Ok(4);
         } else if status != 0 {
             return Ok(3);
         }
@@ -378,5 +393,33 @@ mod tests {
         assert_eq!(engine.batch(&mut batch()), (1, 2, 0));
         assert_eq!(CALLS.load(Ordering::Relaxed), 2);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn timeout_never_cached() {
+        static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn timeout(
+            _: i32,
+            _: *const c_char,
+            _: *mut *const c_char,
+            _: Ptr,
+            _: Ptr,
+            _: *mut u32,
+        ) -> i32 {
+            ATTEMPTS.fetch_add(1, Ordering::Relaxed);
+            21
+        }
+        let path = std::env::temp_dir().join(format!("klar-timeout-{}", std::process::id()));
+        fs::write(&path, b"data").unwrap();
+        let engine = Engine {
+            engine: ptr::null_mut(),
+            scan: timeout,
+            table: Mutex::new(vec![0; av::SLOTS * 33]),
+        };
+        for _ in 0..2 {
+            assert_eq!(engine.batch(&mut vec![(4, path.clone())]), (0, 0, 1));
+        }
+        fs::remove_file(path).unwrap();
+        assert_eq!(ATTEMPTS.load(Ordering::Relaxed), 4);
     }
 }

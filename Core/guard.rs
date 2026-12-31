@@ -270,3 +270,24 @@ fn eligible_copies() {
     assert_eq!(share(b"Startup/test.3mf"), 0);
     assert_eq!(share(b"test.3mf.exe"), 0);
 }
+
+// Back off failed watcher registrations but drain full queues promptly.
+// The delay before a newly written file becomes eligible is independent.
+#[no_mangle]
+pub extern "C" fn klar_guard_poll(batch: u32, failures: u32) -> u32 {
+    if failures != 0 {
+        return (1000u32 << (failures - 1).min(5)).min(30_000);
+    }
+    match batch {
+        48.. => 10,
+        1.. => 100,
+        _ => 350,
+    }
+}
+#[test]
+fn bounded_watcher_backoff() {
+    assert_eq!(klar_guard_poll(48,0),10);
+    assert_eq!(klar_guard_poll(0,0),350);
+    assert_eq!(klar_guard_poll(1,1),1000);
+    assert_eq!(klar_guard_poll(48,u32::MAX),30_000);
+}

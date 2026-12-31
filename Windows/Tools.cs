@@ -53,12 +53,14 @@ public partial class Main {
         if(protection){
             var toggle=new CheckBox{Content="Kontroller risikofiler på lokale disker etter lagring mens Klar kjører (ClamAV)",
                 Foreground=Brushes.White,IsChecked=File.Exists(GuardPath),Margin=new Thickness(4,10,0,4)};
-            var all=new CheckBox{Content="Alle filtyper på faste lokale disker etter lagring (øker ressursbruk)",
+            var all=new CheckBox{Content="Alle filtyper på overvåkede disker etter lagring (øker ressursbruk)",
                 Foreground=Brushes.White,IsChecked=File.Exists(AllPath),IsEnabled=toggle.IsChecked==true,Margin=new Thickness(4)};
+            var removable=new CheckBox{Content="Inkluder flyttbare disker",Foreground=Brushes.White,IsChecked=File.Exists(ExternalPath),IsEnabled=toggle.IsChecked==true,Margin=new Thickness(4)};
+            removable.Click+=(_,_)=>SetGuard(true,all.IsChecked,removable.IsChecked);
             var status=new TextBlock{Text=guardStatus,TextWrapping=TextWrapping.Wrap};
-            toggle.Click+=(_,_)=>{all.IsEnabled=toggle.IsChecked==true;SetGuard(all.IsEnabled,all.IsChecked);status.Text=guardStatus;};
+            toggle.Click+=(_,_)=>{removable.IsEnabled=all.IsEnabled=toggle.IsChecked==true;SetGuard(all.IsEnabled,all.IsChecked);status.Text=guardStatus;};
             all.Click+=(_,_)=>SetGuard(true,all.IsChecked);
-            stack.Children.Add(toggle);stack.Children.Add(all);stack.Children.Add(status);
+            stack.Children.Add(toggle);stack.Children.Add(all);stack.Children.Add(removable);stack.Children.Add(status);
             var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
             refresh.Tick+=(_,_)=>status.Text=guardStatus+(guardJob!=null?"\n"+defenderStatus:"");
             refresh.Start();

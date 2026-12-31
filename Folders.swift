@@ -4,12 +4,14 @@ struct WatchFolders:View {
     @AppStorage("watch") var active=false
     @AppStorage("watchVolume") var broad=false
     @AppStorage("watchAllWrites") var allWrites=false
+    @AppStorage("watchExternal") var external=false
     @State var folders=UserDefaults.standard.stringArray(forKey:"watchFolders") ?? []
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
             Toggle("Utvid filkontrollen til startdisken",isOn:$broad).disabled(!active).onChange(of:broad){if active {m.configureWatch(true)}}
             if broad {
-                Toggle("Alle filtyper på startdisken",isOn:$allWrites).disabled(!active).onChange(of:allWrites){if active {m.configureWatch(true)}}
+                Toggle("Inkluder tilkoblede lokale disker",isOn:$external).disabled(!active).onChange(of:external){if active {m.configureWatch(true)}}
+                Toggle("Alle filtyper på overvåkede disker",isOn:$allWrites).disabled(!active).onChange(of:allWrites){if active {m.configureWatch(true)}}
                 Text("Kontrollerer tilgjengelige lokale filer etter lagring mens Klar kjører. Kan øke strømforbruket. Blokkerer ikke kjøring.").font(.caption)
             }
             if !broad || !allWrites {Text(broad ? "Sjekker nye og endrede programmer, skript, dokumenter og arkiver etter skriving. Valgte mapper og Nedlastinger inkluderer undermapper. Blokkerer ikke åpning." : "Nedlastinger er alltid med. Bare filer direkte i mappene sjekkes.").font(.caption)}

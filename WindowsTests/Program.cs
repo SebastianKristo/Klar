@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using KlarWin;
+if(Native.klar_guard_poll(48,0)!=10 || Native.klar_guard_poll(0,42)!=30000)throw new Exception("guard backoff");
 if(!Native.Due([10,7,3,7,8],7).SequenceEqual(new uint[]{2,1,3}))throw new Exception("queue ABI");
 if(Native.GuardFlags("report",true)!=16 || Native.GuardFlags(@"C:\$Recycle.Bin\a.exe",true)!=0 ||
     Native.klar_av_parallelism(2,400)!=2)throw new Exception("guard scope");
