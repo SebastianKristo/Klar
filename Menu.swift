@@ -107,7 +107,7 @@ struct MenuContent:View {
         data.total==0 ? Array(repeating:"…",count:6):[bytes(data.free)+" ledig",bytes(data.ram)+" i bruk",data.charge,loadHistory.last.map{"Belastning \(Int($0.busy.rounded())) %"} ?? "Måler …",rates,"\(data.devices.count) tilkoblet"]
     }
     func launch(_ a:Area?=nil,scan:Bool=false){
-        if let a,!m.done && !m.moving && !m.reviewing && m.selected.isEmpty && m.stage==nil {m.reset(a);if scan {m.scan()}}
+        if let a,!m.done && !m.moving && !m.reviewing && m.selected.isEmpty && m.stage==nil {m.switchArea(a);if scan && !m.done && m.stage==nil {m.scan()}}
         closeMenu();StatusIcon.current?.dismiss()
         StatusIcon.showMain?();NSApp.activate(ignoringOtherApps:true)
     }
@@ -284,8 +284,9 @@ struct MenuContent:View {
                             LiveMonitor(data:data,close:{},embedded:true,select:togglePanel)
                             protection
                             HStack(spacing:9){tile(5);Button("Mac-status"){togglePanel(7)}.monitorCard(.purple)}
+                            if !m.background.isEmpty {BackgroundScanLink(m:m){launch()}}
                             if m.stage != nil || m.done || m.moving {ScanActivity(m:m){launch()}}
-                            else {suggestion}
+                            else if m.background.isEmpty {suggestion}
                         }.padding(2)
                     }.frame(height:605)
                 } else {
@@ -323,8 +324,9 @@ struct MenuContent:View {
                     }
                 }
                 Group{
+                    if !m.background.isEmpty {BackgroundScanLink(m:m){launch()}}
                     if m.stage != nil || m.done || m.moving {ScanActivity(m:m){launch()}.transition(.opacity)}
-                    else {suggestion.transition(.opacity)}
+                    else if m.background.isEmpty {suggestion.transition(.opacity)}
                 }.animation(reduced ? nil:.easeOut(duration:0.22),value:m.stage != nil)
                 }
                 HStack{

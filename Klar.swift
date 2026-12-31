@@ -62,6 +62,7 @@ struct MainView:View {
     @AppStorage("watch") var watch=false
     @Environment(\.accessibilityReduceMotion) var reduce
     @AppStorage("accessGuide32") var seen=false
+    @State private var hoveredModule:Area?
     @Namespace var sidebar
     @State var guide=false
     @State var live=false
@@ -77,7 +78,7 @@ struct MainView:View {
                 VStack(spacing:9){
                     ForEach(Area.allCases){a in
                         if a == .tools {Spacer(minLength:8)}
-                        Button{if m.area != a {m.reset(a)}}label:{
+                        Button{m.switchArea(a)}label:{
                             HStack(spacing:14){
                                 Medal(a:a).saturation(m.area==a ? 1:0.13)
                                 if !compact {Text(a.title).font(.system(size:13,weight:.medium)).lineLimit(1);Spacer()}
@@ -91,21 +92,37 @@ struct MainView:View {
                             }
                             .overlay(RoundedRectangle(cornerRadius:15).stroke(.white.opacity(m.area==a ? 0.15:0),lineWidth:0.8))
                         .overlay(alignment:.topTrailing){
-                                if m.done && m.area==a {Circle().fill(.white).frame(width:10,height:10).shadow(color:a.tint,radius:4).padding(4).background(.white.opacity(0.26),in:Circle()).offset(x:4,y:-5)}
+                                if let saved=m.background[a] {Circle().fill(saved.stage==nil ? Color.mint:Color.cyan).frame(width:9,height:9).shadow(color:a.tint,radius:4).padding(4)}
+                                else if m.done && m.area==a {Circle().fill(.white).frame(width:10,height:10).shadow(color:a.tint,radius:4).padding(4).background(.white.opacity(0.26),in:Circle()).offset(x:4,y:-5)}
                             }
-                        }.buttonStyle(.plain).help(a.title).accessibilityLabel(a.title)
+                        }.buttonStyle(.plain).accessibilityLabel(a.title)
+                        .onHover { inside in
+                            if inside {hoveredModule=a}
+                            else if hoveredModule==a {hoveredModule=nil}
+                        }
+                        .overlay(alignment:.leading){
+                            if compact && hoveredModule==a {
+                                ModuleHint(area:a,running:m.area==a ? m.stage != nil : m.background[a]?.stage != nil,
+                                           finished:m.area==a ? m.done : m.background[a] != nil && m.background[a]?.stage == nil)
+                                    .offset(x:60)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .zIndex(hoveredModule==a ? 1:0)
+                        .animation(reduce ? nil:.easeOut(duration:0.10),value:hoveredModule==a)
                     }
-                }.padding(.horizontal,14).padding(.top,60).padding(.bottom,21).frame(width:compact ? 76:222)
+                }.padding(.horizontal,14).padding(.top,60).padding(.bottom,21).frame(width:compact ? 76:222).zIndex(10)
                 Rectangle().fill(LinearGradient(colors:[.clear,.white.opacity(0.1),.clear],startPoint:.top,endPoint:.bottom)).frame(width:1)
                 VStack(spacing:0){
                     ZStack {
-                        if !landing {Text(m.detail?.title ?? m.area.title).opacity(0.8)}
+                        if !landing && m.background.isEmpty {Text(m.detail?.title ?? m.area.title).opacity(0.8)}
                         HStack{
                             if compact {
                                 Button{if m.detail != nil {m.detail=nil;m.filter="";m.query=""} else {m.reset(m.area)}}label:{Label(m.detail != nil ? "Oversikt":"Start på nytt",systemImage:"chevron.left")}
                             }
                             Spacer()
-                            if let availableVersion=m.availableVersion {
+                            BackgroundScanLink(m:m)
+                            if m.background.isEmpty,let availableVersion=m.availableVersion {
                                 Button("Oppdater til \(availableVersion)") { showWindow(id:"updates") }
                                     .foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,5)
                                     .background(.blue.opacity(0.75),in:Capsule())
@@ -162,7 +179,7 @@ struct MainView:View {
         .animation(reduce ? nil:.easeInOut(duration:0.26),value:m.detail)
         .animation(reduce ? nil:.easeInOut(duration:0.32),value:m.done)
         .onChange(of:m.area){FX.play("select")}
-        .onChange(of:m.stage){old,new in if old==nil && new != nil {FX.play("start")} else if new==nil && !m.done {FX.play("stop")} else if new != nil {FX.play("tap")}}
+        .onChange(of:m.stage){old,new in if !m.background.isEmpty {return} else if old==nil && new != nil {FX.play("start")} else if new==nil && !m.done {FX.play("stop")} else if new != nil {FX.play("tap")}}
         .onChange(of:m.done){if m.done {FX.play("finish")}}
         .onChange(of:m.selected){FX.play("tap")}
         .onChange(of:m.detail){FX.play("tap")}

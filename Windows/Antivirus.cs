@@ -74,9 +74,10 @@ internal sealed class VirusEngine {
         }
         int Inspect(){
             int code=klar_av_file(api,engine,f.FullName,out var label);
+            if(code==4)code=klar_av_file(api,engine,f.FullName,out label);
             if(code==1){
                 string name=Marshal.PtrToStringUTF8(label)??"";
-                if(name.Length==0 || name.StartsWith("Heuristics.Limits.Exceeded",StringComparison.Ordinal))return 2;
+                if(name.Length==0)return 2;
                 lock(threats)threats.Add(f.FullName+" • "+name);
             }
             if(code==0)lock(table)klar_av_cache(cache,key,0);

@@ -136,7 +136,7 @@ struct KlarUpdateView: View {
                 }
                 let app = try await r.prepare(source)
                 let target=Bundle.main.bundleURL
-                guard m.stage == nil, !m.moving, !m.reviewing, target.pathExtension == "app" else {
+                guard !m.scanning, !m.moving, !m.reviewing, target.pathExtension == "app" else {
                     try? FileManager.default.removeItem(at:app.deletingLastPathComponent())
                     throw KlarRelease.failure("Fullfør aktive oppgaver før du oppdaterer.")
                 }

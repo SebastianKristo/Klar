@@ -1,8 +1,15 @@
-# Klar 4.8.0 for Mac og Windows (testutgave)
+# Klar 4.9.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.9.0
+
+- På Mac fortsetter Smart pleie når du bytter til Programmer eller andre moduler. Velg ikonet for Smart pleie for å se fremdriften eller resultatet. Stopp avbryter den aktuelle skanningen. Ved modulbytte beholdes ikke avkryssede filer.
+- I det smale sidefeltet viser en etikett modulnavnet og eventuell skannestatus når du holder pekeren over ikonet. Windows viser en kort beskrivelse ved hvert modulvalg.
+- På Windows kan Programmer og Beskyttelse stå åpne mens du bruker hovedvinduet. Status for Defender leses uavhengig av om Klars filkontroll er aktiv.
+- Rust tolker ClamAV-resultater for begge plattformer. Windows prøver igjen én gang ved tidsavbrudd. Etterkontroll av filer blokkerer ikke kjøring. Koden i Endpoint er en separat utviklingstest og er ikke installert.
 
 ## Nytt i 4.8.0
 

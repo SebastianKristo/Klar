@@ -56,9 +56,9 @@ public partial class Main:Window {
         timer.Tick+=(_,_)=>{Disk.Text=Drive();if(panel!=null)ReadPanel();};
         Disk.Text=Drive();
         IsVisibleChanged+=(_,_)=>RefreshTimer();
-        Closing+=(_,e)=>{if(moving){e.Cancel=true;return;}guardJob?.Cancel();job?.Cancel();panel?.Close();timer.Stop();tray.Visible=false;tray.Dispose();};
+        Closing+=(_,e)=>{if(moving){e.Cancel=true;return;}defenderLifetime.Cancel();guardJob?.Cancel();job?.Cancel();panel?.Close();timer.Stop();tray.Visible=false;tray.Dispose();};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)Hide();};
-        Loaded+=(_,_)=>{if(File.Exists(GuardPath))SetGuard(true);_ = WatchReleases();Fade(Intro);Polish();if(!File.Exists(welcomePath))Welcome(this,new RoutedEventArgs());};
+        Loaded+=(_,_)=>{_=ObserveDefender(defenderLifetime.Token);if(File.Exists(GuardPath))SetGuard(true);_ = WatchReleases();Fade(Intro);Polish();if(!File.Exists(welcomePath))Welcome(this,new RoutedEventArgs());};
     }
     void RefreshTimer(){if(IsVisible||panel!=null)timer.Start();else timer.Stop();}
     static void Fade(UIElement el){
@@ -107,7 +107,7 @@ public partial class Main:Window {
         using var token=new CancellationTokenSource();
         MoreRoots.Visibility=temp?Visibility.Collapsed:Visibility.Visible;
         job=token;Features.Visibility=Visibility.Collapsed;Play("start");Polish();
-        Heading.Text=temp?"Opprydding":"Mine filer";
+        Heading.Text=temp?"Opprydding":lens?"Plasslinse":selection==null?"Smart pleie":"Mine filer";
         Headline.Text="Skanner PC-en …";Subtitle.Text=temp?"Ser etter midlertidige filer eldre enn sju dager.":"Sammenligner filer og ser etter duplikater.";
         if(lens)Subtitle.Text="Måler mapper og filer …";
         UpdateActivity("Leser mapper …");Go.Content="Stopp";

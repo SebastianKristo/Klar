@@ -12,7 +12,14 @@ namespace KlarWin;
 public partial class Main {
     void Apps(object sender,RoutedEventArgs e)=>ToolsWindow(false);
     void Security(object sender,RoutedEventArgs e)=>ToolsWindow(true);
+    Window? programsWindow;
+    Window? protectionWindow;
     void ToolsWindow(bool protection){
+        if((protection ? protectionWindow : programsWindow) is Window existing){
+            if(existing.WindowState==WindowState.Minimized)existing.WindowState=WindowState.Normal;
+            existing.Activate();
+            return;
+        }
         string title=protection?"Beskyttelse":"Programoppdateringer";
         var stack=new StackPanel{Margin=new Thickness(22)};
         var window=new Window{Owner=this,Title=title,Width=680,Height=protection?610:495,ShowInTaskbar=false,
@@ -24,12 +31,12 @@ public partial class Main {
         header.Children.Add(new TextBlock{Text=title,FontSize=24,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center});
         stack.Children.Add(header);
         stack.Children.Add(new TextBlock{Margin=new Thickness(5,14,5,12),TextWrapping=TextWrapping.Wrap,
-            Text=protection?"Les Defender-status eller skann Nedlastinger med lokal ClamAV. Ingen filer fjernes.":
+            Text=protection?"Defender viser systemets sanntidsvern. Klar sjekker filer etter lagring med ClamAV.":
             "WinGet kontakter pakkekilden når du søker. Ingen programmer installeres eller fjernes."});
         var output=new TextBox{IsReadOnly=true,IsReadOnlyCaretVisible=true,FontFamily=new FontFamily("Consolas"),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
             Padding=new Thickness(14),Background=new SolidColorBrush(Color.FromArgb(50,0,0,35)),
-            BorderThickness=new Thickness(0),Foreground=Brushes.White,Height=245,
+            BorderThickness=new Thickness(0),Foreground=Brushes.White,Height=protection?210:245,
             Text=protection?"Klikk på Les status.":"Velg Søk med WinGet for å se tilgjengelige oppdateringer."};
         stack.Children.Add(new Border{CornerRadius=new CornerRadius(14),Padding=new Thickness(4),
             Background=new SolidColorBrush(Color.FromArgb(28,255,255,255)),Child=output});
@@ -39,8 +46,19 @@ public partial class Main {
             var button=new Button{Content=name};
             button.Click+=(_,_)=>run();actions.Children.Add(button);return button;
         }
-        using var lifetime=new CancellationTokenSource();
-        window.Closed+=(_,_)=>lifetime.Cancel();
+        var lifetime=new CancellationTokenSource();
+        if(protection)protectionWindow=window;else programsWindow=window;
+        var scanCaption=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(400)};
+        void Caption(){
+            window.Title=job!=null ? title+"   ·   "+Heading.Text+" pågår" : title;
+        }
+        scanCaption.Tick+=(_,_)=>Caption();
+        Caption();scanCaption.Start();
+        window.Closed+=(_,_)=>{
+            scanCaption.Stop();
+            if(protection)protectionWindow=null;else programsWindow=null;
+            lifetime.Cancel();lifetime.Dispose();
+        };
         var query=Add(protection?"Les status":"Søk med WinGet",()=>{});
         query.Click+=async (_,_)=>{
             query.IsEnabled=actions.IsEnabled=false;
@@ -62,7 +80,7 @@ public partial class Main {
             all.Click+=(_,_)=>SetGuard(true,all.IsChecked);
             stack.Children.Add(toggle);stack.Children.Add(all);stack.Children.Add(removable);stack.Children.Add(status);
             var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-            refresh.Tick+=(_,_)=>status.Text=guardStatus+(guardJob!=null?"\n"+defenderStatus:"");
+            refresh.Tick+=(_,_)=>status.Text=guardStatus+"\n"+defenderStatus;
             refresh.Start();
             window.Closed+=(_,_)=>refresh.Stop();
             window.Loaded+=(_,_)=>query.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -83,7 +101,7 @@ public partial class Main {
             Add("Oppstart ↗",()=>Open("ms-settings:startupapps"));
         }
         window.Loaded+=(_,_)=>Fade(stack);
-        window.ShowDialog();
+        window.Show();
     }
     static async Task<string> ReadTools(bool protection,CancellationToken lifetime,bool summary=false){
         var path=protection?Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"):

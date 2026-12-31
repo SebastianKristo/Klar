@@ -59,13 +59,55 @@ pub unsafe extern "C" fn klar_av_file(
     path: *const c_char,
     virus: *mut *const c_char,
 ) -> i32 {
-    (api.scan)(
+    let status = (api.scan)(
         path,
         virus,
         core::ptr::null_mut(),
         engine,
         options().as_mut_ptr(),
+    );
+    verdict(
+        status,
+        if status != 1 || virus.is_null() {
+            core::ptr::null()
+        } else {
+            *virus
+        },
     )
+}
+
+// Shared by cl_scandesc on Mac and cl_scanfile on Windows.
+// 0 clean, 1 named alert, 3 incomplete, 4 transient timeout.
+pub unsafe fn verdict(status: i32, label: *const c_char) -> i32 {
+    match status {
+        0 => 0,
+        21 => 4,
+        1 if !label.is_null() => {
+            let name = core::ffi::CStr::from_ptr(label).to_bytes();
+            if name.starts_with(b"Heuristics.Limits.Exceeded.MaxScanTime") {
+                4
+            } else if name.is_empty() || name.starts_with(b"Heuristics.Limits.Exceeded") {
+                3
+            } else {
+                1
+            }
+        }
+        _ => 3,
+    }
+}
+#[test]
+fn alerts_require_a_name() {
+    unsafe {
+        assert_eq!(verdict(1, core::ptr::null()), 3);
+        assert_eq!(verdict(1, c"".as_ptr()), 3);
+        assert_eq!(verdict(1, c"Test.File".as_ptr()), 1);
+        assert_eq!(verdict(1, c"Heuristics.Limits.Exceeded.Files".as_ptr()), 3);
+        assert_eq!(verdict(21, core::ptr::null()), 4);
+        assert_eq!(
+            verdict(1, c"Heuristics.Limits.Exceeded.MaxScanTime".as_ptr()),
+            4
+        );
+    }
 }
 pub const SLOTS: usize = 65536;
 #[no_mangle]

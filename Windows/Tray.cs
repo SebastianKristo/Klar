@@ -177,7 +177,7 @@ public partial class Main {
         if(availableRelease!=null)Card(box,"Oppdater Klar til "+availableRelease,()=>ExitTo(()=>{Restore();CheckKlar(this,e);}));
         box.Children.Add(new TextBlock{Text=$"{Environment.ProcessorCount} logiske kjerner    ·    Oppetid {TimeSpan.FromMilliseconds(Environment.TickCount64).TotalHours:0} t",
             Margin=new Thickness(12,0,0,10),Foreground=Brushes.Lavender});
-        Card(box,"◇   "+(guardJob==null?"Microsoft Defender · Filkontroll av":defenderStatus),()=>ExitTo(()=>Security(this,e)));
+        Card(box,"◇   "+defenderStatus,()=>ExitTo(()=>Security(this,e)));
         var cards=new Button[6];
         var tiles=new UniformGrid{Columns=2};
         box.Children.Add(tiles);

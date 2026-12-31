@@ -12,11 +12,12 @@ public partial class Main {
     static string GuardPath=>Path.Combine(Path.GetDirectoryName(welcomePath)!,"watch-volume");
     static string AllPath=>GuardPath+"-all";
     static string ExternalPath=>GuardPath+"-external";
+    readonly CancellationTokenSource defenderLifetime=new();
     CancellationTokenSource? guardJob;
     string guardStatus="Utvidet filkontroll er av";
     void SetGuard(bool enabled,bool? all=null,bool? external=null){
         guardJob?.Cancel();
-        guardJob=null;defenderStatus="Defender • ukjent";
+        guardJob=null;
         guardStatus="Utvidet filkontroll er av";
         try{
             if(!enabled){File.Delete(GuardPath);return;}
@@ -27,7 +28,6 @@ public partial class Main {
             if(external==false)File.Delete(ExternalPath);
             File.WriteAllText(GuardPath,"1");
             guardJob=new();
-            _=ObserveDefender(guardJob.Token);
             _=WatchVolumes(guardJob.Token);
         }catch(Exception ex){guardStatus=ex.Message;}
     }

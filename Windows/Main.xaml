@@ -4,14 +4,14 @@
 <DockPanel Background="#290B062E" LastChildFill="False">
 <StackPanel Name="Modules" Margin="11,16" DockPanel.Dock="Top">
 <TextBlock FontWeight="SemiBold" FontSize="24" Margin="15,0,0,26">Klar</TextBlock>
-<Button Click="Home" HorizontalContentAlignment="Left">✦　 Smart pleie</Button>
-<Button Click="Cleanup" HorizontalContentAlignment="Left">◉　 Opprydding</Button>
-<Button Click="Security" HorizontalContentAlignment="Left">◇　 Beskyttelse</Button>
-<Button Click="OpenMonitor" HorizontalContentAlignment="Left">ϟ　 Ytelse</Button>
-<Button Click="Apps" HorizontalContentAlignment="Left">▦　 Programmer</Button>
-<Button Click="Choose" HorizontalContentAlignment="Left">▱　 Mine filer</Button>
-<Button Click="Lens" HorizontalContentAlignment="Left">◌　 Plasslinse</Button>
-<Button Click="Storage" HorizontalContentAlignment="Left">◎　 Lagring ↗</Button>
+<Button Click="Home" ToolTip="Smart pleie · Skann Nedlastinger" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">✦　 Smart pleie</Button>
+<Button Click="Cleanup" ToolTip="Opprydding · Finn gamle midlertidige filer" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">◉　 Opprydding</Button>
+<Button Click="Security" ToolTip="Beskyttelse · Sjekk Defender og ClamAV" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">◇　 Beskyttelse</Button>
+<Button Click="OpenMonitor" ToolTip="Ytelse · Se systembelastningen" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">ϟ　 Ytelse</Button>
+<Button Click="Apps" ToolTip="Programmer · Finn oppdateringer med WinGet" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">▦　 Programmer</Button>
+<Button Click="Choose" ToolTip="Mine filer · Velg mapper og finn duplikater" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">▱　 Mine filer</Button>
+<Button Click="Lens" ToolTip="Plasslinse · Se hva som tar plass" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">◌　 Plasslinse</Button>
+<Button Click="Storage" ToolTip="Lagring · Åpne Windows-innstillinger" ToolTipService.InitialShowDelay="100" ToolTipService.Placement="Right" HorizontalContentAlignment="Left">◎　 Lagring ↗</Button>
 </StackPanel>
 <StackPanel DockPanel.Dock="Bottom" Margin="14,16"><CheckBox Name="Sound" Foreground="White" Margin="7,0" IsChecked="True">Lydeffekter</CheckBox><TextBlock Name="Disk" Margin="6,10"/><Button Name="ReleaseButton" Click="CheckKlar" Padding="4,6">Oppdater Klar …</Button><Button Click="Welcome" Padding="4,6">Tilganger og oppsett</Button><Button Click="ShowTray" Padding="4,6">Vis hurtigmeny</Button></StackPanel>
 </DockPanel>

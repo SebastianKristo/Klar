@@ -202,20 +202,12 @@ impl Engine {
         if !stable(&f)? {
             return Ok(4);
         }
-        if status == 1 && !virus.is_null() {
+        let status = unsafe { av::verdict(status, virus) };
+        if status == 1 {
             let alert = unsafe { CStr::from_ptr(virus) }.to_bytes();
-            if alert.starts_with(b"Heuristics.Limits.Exceeded.MaxScanTime") {
-                return Ok(4);
-            }
-            if alert.starts_with(b"Heuristics.Limits.Exceeded") {
-                return Ok(3);
-            }
             println!("F {} {}", hex(name.as_bytes()), hex(alert));
-        } else if status == 21 {
-            // CL_ETIMEOUT
-            return Ok(4);
         } else if status != 0 {
-            return Ok(3);
+            return Ok(status);
         }
         if status == 0 {
             if let Some(seen) = pool.as_mut() {

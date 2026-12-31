@@ -52,6 +52,7 @@ import SwiftUI
         lastCheck=Date().formatted(date:.omitted,time:.shortened)+" · "+status
         UserDefaults.standard.set(lastCheck,forKey:"lastCheck")
     }
+    @Published var background=[Area:ScanSession]()
     var job:Task<Void,Never>?
     var token=UUID()
     var scoped:[Entry]{guard let detail,detail != .smart,detail != area else{return rows};return rows.filter{detail.categories.contains($0.group)}}
@@ -69,7 +70,12 @@ import SwiftUI
         UserDefaults.standard.set(history,forKey:"history")
     }
     func reset(_ a:Area){
-        denied=[];inspected=0;cloudStack=[];token=UUID();job?.cancel();projectScan=false;current="";antivirus="";detail=nil;receipt=nil;skipped=0;stage=nil;done=false;rows=[];selected=[];filter="";query="";area=a
+        if a != area {switchArea(a);return}
+        clearView(a)
+    }
+    func clearView(_ a:Area){
+        retryTarget="";
+        denied=[];inspected=0;cloudStack=[];token=UUID();job?.cancel();job=nil;projectScan=false;current="";antivirus="";detail=nil;receipt=nil;skipped=0;stage=nil;done=false;rows=[];selected=[];filter="";query="";area=a
     }
     func choose(){
         let p=NSOpenPanel();p.canChooseFiles=false;p.allowsMultipleSelection=area == .files;p.canChooseDirectories=true
@@ -89,6 +95,7 @@ import SwiftUI
     }
     func backCloud(){if !cloudStack.isEmpty {cloudStack.removeLast()};scan()}
     func scan(_ target:String=""){
+        guard stage==nil, !moving else{return}
         let previousPath=cloudStack
         reset(area)
         if area == .cloud {cloudStack=previousPath}
@@ -98,6 +105,7 @@ import SwiftUI
         let extras=more
         let plan=modules
         let check=UserDefaults.standard.bool(forKey:"checkFiles")
+        retryTarget=target
         projectScan=target=="Prosjektfiler"
         stage=a
         let limit=Int64(Int(UserDefaults.standard.string(forKey:"limit") ?? "") ?? 100)*1000000
@@ -106,11 +114,11 @@ import SwiftUI
         job=Task.detached(priority:.userInitiated){[weak self] in
             let engine=Scanner();engine.check=check;engine.plan=plan;engine.additionalRoots=extras
             let report:@Sendable (Area,[Entry])->Void = { [weak self] part,previous in
-                Task { @MainActor in if self?.token==id {self?.stage=part;self?.rows=previous;self?.current=""} }
+                Task { @MainActor in self?.receive(id,stage:part,rows:previous) }
             }
             engine.update={ [weak self, weak engine] name in
                 let inspected=engine?.inspected ?? 0
-                Task { @MainActor in if self?.token==id {self?.inspected=inspected;self?.current=name} }
+                Task { @MainActor in self?.receive(id,inspected:inspected,current:name) }
             }
             if target=="Nettleserbuffer" {
                 engine.profileCaches()
@@ -125,8 +133,18 @@ import SwiftUI
         }
     }
     func finish(_ engine:Scanner,_ id:UUID,_ target:String,_ elapsed:Double){
-        guard token==id else{return}
-        token=UUID();rows=engine.rows;antivirus=engine.antivirus;if !antivirus.isEmpty {record(antivirus);log(antivirus)};denied=engine.denied.sorted();retryTarget=target;skipped=engine.skipped;stage=nil;done=true;filter=target
+        if token != id {
+            guard let key=background.first(where:{$0.value.id==id && $0.value.stage != nil})?.key,
+                  var result=background[key] else{return}
+            result.task=nil;result.stage=nil;result.rows=engine.rows
+            result.antivirus=engine.antivirus;result.skipped=engine.skipped
+            result.denied=engine.denied.sorted();result.target=target;result.current=""
+            background[key]=result
+            if !result.antivirus.isEmpty {record(result.antivirus);log(result.antivirus)}
+            log(key.title+" • \(result.rows.count) oppføringer • \(result.skipped) hoppet over • "+String(format:"%.2f s",elapsed))
+            return
+        }
+        job=nil;token=UUID();rows=engine.rows;antivirus=engine.antivirus;if !antivirus.isEmpty {record(antivirus);log(antivirus)};denied=engine.denied.sorted();retryTarget=target;skipped=engine.skipped;stage=nil;done=true;filter=target
         log(area.title+" • \(rows.count) oppføringer • \(skipped) hoppet over • "+String(format:"%.2f s",elapsed))
     }
     func trash(){

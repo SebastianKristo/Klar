@@ -27,6 +27,10 @@ jobs:
           ./Core/build.command
           swiftc -import-objc-header Core/scan.h .checks/libklar.a GuardStream.swift Tests/Events.swift -o "$RUNNER_TEMP/events"
           "$RUNNER_TEMP/events"
+      - name: Check scan navigation and offline execution policy
+        run: |
+          ./Tests/Navigation.command
+          ./Endpoint/check.command
       - name: Compile and verify app
         run: |
           ./build.command

@@ -30,3 +30,16 @@ mod power;
 mod av;
 mod guard;
 mod schedule;
+
+#[cfg(windows)]
+#[link(name = "msvcrt", kind = "raw-dylib")]
+extern "C" {
+    fn strlen(s:*const u8)->usize;
+    fn memcmp(a:*const u8,b:*const u8,n:usize)->i32;
+}
+#[cfg(windows)]
+#[used]
+static LENGTH:unsafe extern "C" fn(*const u8)->usize=strlen;
+#[cfg(windows)]
+#[used]
+static COMPARE:unsafe extern "C" fn(*const u8,*const u8,usize)->i32=memcmp;
