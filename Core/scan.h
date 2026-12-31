@@ -74,3 +74,4 @@ uint32_t klar_guard_poll(uint32_t batch, uint32_t failures);
 uint32_t klar_guard_entry(const uint8_t *, size_t, uint32_t, uint32_t);
 uint64_t klar_guard_deadline(uint64_t first, uint64_t now, uint32_t delay);
 uint32_t klar_av_idle_seconds(uint64_t age, uint32_t pressure, uint32_t enabled);
+uint64_t klar_live_incomplete(uint64_t expected,uint64_t scanned,uint64_t reused,uint64_t errors,uint64_t links);

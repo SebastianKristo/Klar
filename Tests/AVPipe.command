@@ -8,6 +8,10 @@ swiftc -import-objc-header Core/scan.h .checks/libklar.a ResidentAV.swift Tests/
 cat > .checks/pipe/KlarAV <<'WORKER'
 #!/bin/sh
 read -r request
+if [ -z "$request" ]; then
+    echo 'D 0 0 0 0'
+    read -r request
+fi
 echo 'D 1 0 0'
 read -r request
 echo 'D 0 1 0 4'
@@ -16,6 +20,12 @@ echo 'D 1 0 0'
 read -r request
 echo 'D 0 1 0 0'
 read -r request
+echo 'D 0 0 0 0'
+read -r request
+echo 'D 0 0 0 1'
+read -r request
+test -z "$request" || exit 1
+echo RELOAD
 WORKER
 chmod +x .checks/pipe/KlarAV
 python3 -c 'import subprocess; subprocess.run([".checks/pipe/probe"], timeout=15, check=True)'

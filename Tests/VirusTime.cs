@@ -12,6 +12,8 @@ try{
     var signature=Path.Combine(db,"local.ndb");
     string marker="KLAR-LAB-ONLY-MARKER-4123456";
     File.WriteAllText(signature,"Klar.Test:0:*:"+Convert.ToHexString(Encoding.ASCII.GetBytes(marker))+"\n");
+    var secondDb=Path.Combine(db,"second.ndb");
+    File.WriteAllText(secondDb,"Klar.Other:0:*:"+Convert.ToHexString(Encoding.ASCII.GetBytes(marker+"-SECOND"))+"\n");
     for(int i=0;i<6000;i++)File.WriteAllText(Path.Combine(dir,i+".txt"),"Ordinary harmless file for testing "+i);
     var clock=Stopwatch.StartNew();
     var av=new VirusEngine(args[0],db);
@@ -53,6 +55,9 @@ try{
         if(!result.Contains("1 skannet • 0 gjenbrukt • 1 funn")||!result.Contains(zip))throw new Exception(result);
     }
     Console.WriteLine("OK: compressed marker detected twice");
-    File.AppendAllText(signature,"\n");
+    var mixed=av.Run([sample,Path.Combine(root.FullName,"gone.txt")],true);
+    if(!mixed.Contains("ufullstendig kontroll") || !mixed.Contains(sample))throw new Exception(mixed);
+    Console.WriteLine("OK: incomplete batch preserves detection");
+    File.AppendAllText(secondDb,"\n");
     Check("RELOAD");
 }finally{root.Delete(true);}

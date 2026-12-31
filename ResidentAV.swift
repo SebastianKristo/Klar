@@ -104,8 +104,19 @@ final class ResidentAV: @unchecked Sendable {
         }
         return String(bytes:bytes,encoding:.utf8)
     }
+    // The empty worker request checks the database generation and handles
+    // RELOAD through the same retry path as a normal scan. It never represents
+    // a user scan and cannot acknowledge pending file events.
+    static func refreshAfterUpdate() -> Bool {
+        guard let reply=shared.request([],{}) else {return false}
+        return reply.files==0 && reply.cached==0 && reply.skipped==0 &&
+            reply.links==0 && reply.findings.isEmpty
+    }
     func scan(_ paths:[URL], during:()->Void = {})->Result? {
         guard !paths.isEmpty else{return nil}
+        return request(paths,during)
+    }
+    private func request(_ paths:[URL], _ during:()->Void)->Result? {
         while !lock.lock(before:Date(timeIntervalSinceNow:0.2)){if Task.isCancelled{return nil}}
         defer{lock.unlock()}
         idle?.cancel(); generation+=1
@@ -140,7 +151,10 @@ final class ResidentAV: @unchecked Sendable {
                                 guard let count=Int(fields[4]),count>=0 else{throw CocoaError(.fileReadCorruptFile)}
                                 result.links=count
                             }
-                            result.files=n;result.cached=hits;result.skipped=errors
+                            result.files=n;result.cached=hits
+                            if self === Self.live {
+                                result.skipped=Int(klar_live_incomplete(UInt64(paths.count),UInt64(n),UInt64(hits),UInt64(errors),UInt64(result.links)))
+                            } else {result.skipped=errors}
                             return result
                         }
                         guard fields.count==3,fields[0]=="F",let path=decode(fields[1]),let name=decode(fields[2]),paths.contains(where:{path==$0.path || path.hasPrefix($0.path+"/")}) else{throw CocoaError(.fileReadCorruptFile)}

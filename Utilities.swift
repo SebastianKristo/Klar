@@ -128,6 +128,14 @@ struct Maintenance:View {
             if u == .updates,item==nil,r.status==0,let results=Catalog.parse(r.output){
                 casks=results;report="\(results.count) tilgjengelige Homebrew-oppdateringer. Kontroller apper og kommandolinjeverktøy før du oppdaterer."
             } else {report=status+"\n\n"+r.output}
+            if u == .definitions && r.status==0 &&
+                (UserDefaults.standard.bool(forKey:"checkFiles") || UserDefaults.standard.bool(forKey:"watch")) {
+                Task.detached(priority:.utility) {
+                    if !ResidentAV.refreshAfterUpdate() {
+                        await MainActor.run {m.log("ClamAV • kunne ikke klargjøre databasen etter oppdateringen")}
+                    }
+                }
+            }
             if u == .antivirus {m.record(status)}
             m.log(u.rawValue+" • "+(item.map{$0.name+" • "} ?? "")+status);job=nil
             if u == .updates,let item,r.status==0,m.area == .tools {
@@ -234,17 +242,22 @@ extension Model {
                 if Task.isCancelled{return}
                 let batch=Array(files.dropFirst(start).prefix(40))
                 watchStatus="Skanner "+String(batch.count)+" nye eller endrede filer …"
-                let result=await Task.detached(priority:.utility){
-                    ResidentAV.live.scan(batch)?.local ?? LocalResult.run(bin,["--infected","--follow-file-symlinks=0","--follow-dir-symlinks=0"]+batch.map(\.path))
+                let (result,found)=await Task.detached(priority:.utility){ () -> (LocalResult,Bool) in
+                    if let report=ResidentAV.live.scan(batch) {
+                        return (report.local,!report.findings.isEmpty)
+                    }
+                    let fallback=LocalResult.run(bin,["--infected","--follow-file-symlinks=0","--follow-dir-symlinks=0"]+batch.map(\.path))
+                    return (fallback,fallback.status==1 || fallback.output.split(separator:"\n").contains{$0.hasSuffix(" FOUND")})
                 }.value
                 if Task.isCancelled{return}
                 if result.status==0 || result.status==1 {await changes.acknowledge(batch)}
                 else {retry=true}
-                let summary=result.status==0 ? "Kontroll fullført":result.status==1 ? "Mulig funn":"Skanning mislyktes"
+                let summary=found ? (result.status==1 ? "Mulig funn":"Mulig funn • ufullstendig kontroll") :
+                    (result.status==0 ? "Kontroll fullført":"Skanning mislyktes")
                 record(summary)
                 watchStatus=status
-                if result.status==1 || (retry && Date().timeIntervalSince(lastError)>900) {
-                    if result.status != 1 {lastError=Date()}
+                if found || (result.status != 0 && Date().timeIntervalSince(lastError)>900) {
+                    if !found {lastError=Date()}
                     message=summary+"\n"+String(result.output.prefix(700))
                     log("Mappekontroll • "+summary)
                 }

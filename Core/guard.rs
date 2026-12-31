@@ -374,3 +374,25 @@ fn warm_engine_expires_under_pressure_and_never_lives_forever() {
     assert_eq!(klar_av_idle_seconds(3600, 0, 1), 0);
     assert_eq!(klar_av_idle_seconds(u64::MAX, 0, 1), 0);
 }
+
+// Only for live batches of individual files, never for directory requests.
+// Link substitutions and missing replies must not be reported as clean.
+#[no_mangle]
+pub extern "C" fn klar_live_incomplete(expected: u64, scanned: u64, reused: u64, errors: u64, links: u64) -> u64 {
+    let Some(done) = scanned.checked_add(reused) else { return expected.max(1) };
+    let missed = errors.saturating_add(links);
+    if done > expected || missed > expected - done {
+        return expected.max(1);
+    }
+    expected - done
+}
+
+#[test]
+fn live_coverage_needs_an_answer_per_file() {
+    assert_eq!(klar_live_incomplete(48, 3, 45, 0, 0), 0);
+    assert_eq!(klar_live_incomplete(3, 1, 1, 0, 0), 1);
+    assert_eq!(klar_live_incomplete(3, 1, 0, 1, 1), 2);
+    assert_eq!(klar_live_incomplete(2, 2, 0, 0, 1), 2);
+    assert_eq!(klar_live_incomplete(2, u64::MAX, 1, 0, 0), 2);
+    assert_eq!(klar_live_incomplete(0, 0, 0, 0, 0), 0);
+}

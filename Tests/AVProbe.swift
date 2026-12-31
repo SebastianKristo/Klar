@@ -15,5 +15,10 @@ enum Utility {static func binary(_ name:String)->String? {"/opt/homebrew/bin/"+n
     print(r.summary);fflush(stdout);precondition(r.cached==n && r.files==1-n && r.skipped==0 && r.links==4*n)
   }
   precondition(ResidentAV.live.scan([file])?.cached==1)
+  precondition(ResidentAV.live.scan([file])?.skipped==1)
+  precondition(ResidentAV.live.scan([file])?.local.status==2)
+  precondition(ResidentAV.shared.scan([])==nil)
+  precondition(ResidentAV.refreshAfterUpdate())
+  precondition(ResidentAV.shared.scan([file])?.files==1)
  }
 }

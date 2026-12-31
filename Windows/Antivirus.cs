@@ -24,13 +24,23 @@ internal sealed class VirusEngine {
     readonly string db;
     readonly string generation;
     string Stamp(){
-        var rows=new DirectoryInfo(db).GetFileSystemInfos().OrderBy(x=>x.Name,StringComparer.Ordinal);
+        var rows=new DirectoryInfo(db).GetFileSystemInfos().OrderBy(x=>x.Name,StringComparer.Ordinal).ToArray();
+        var digests=new byte[rows.Length][];
+        void ReadDigest(int i){
+            if(rows[i] is not FileInfo f || (f.Attributes&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Ukjent databaseformat.");
+            using var stream=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
+            digests[i]=SHA256.HashData(stream);
+        }
+        // Overlap independent signature files, never their contribution to
+        // the generation digest. Preserve ordinal filename and hash order.
+        if(rows.Length>1 && Environment.ProcessorCount>=4)
+            Parallel.For(0,rows.Length,new ParallelOptions{MaxDegreeOfParallelism=2},ReadDigest);
+        else for(int i=0;i<rows.Length;i++)ReadDigest(i);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach(var x in rows){
-            if(x is not FileInfo f || (f.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Ukjent databaseformat.");
-            hash.AppendData(Encoding.UTF8.GetBytes(f.Name+"\0"));
-            using var stream=f.OpenRead();
-            hash.AppendData(SHA256.HashData(stream));
+        for(int i=0;i<rows.Length;i++){
+            hash.AppendData(Encoding.UTF8.GetBytes(rows[i].Name+"\0"));
+            hash.AppendData(digests[i]);
         }
         return Convert.ToHexString(hash.GetHashAndReset());
     }
@@ -137,6 +147,7 @@ internal sealed class VirusEngine {
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
         }
         Flush();
+        if(filesOnly)skipped=checked((int)Native.klar_live_incomplete((ulong)paths.Length,(ulong)scanned,(ulong)cached,(ulong)skipped,(ulong)links));
         threats.Sort(StringComparer.Ordinal);
         if(Stamp()!=generation)return "RELOAD";
         return $"ClamAV • {scanned} skannet • {cached} gjenbrukt • {threats.Count} funn"+(links>0?$" • {links} lenker utelatt":"")+$"\n{skipped} hoppet over"+(skipped>0?" • ufullstendig kontroll":"")+"\n"+string.Join("\n",threats);

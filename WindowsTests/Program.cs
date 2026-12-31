@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using KlarWin;
+if(Native.klar_live_incomplete(3,1,0,1,1)!=2 || Native.klar_live_incomplete(48,10,38,0,0)!=0)
+    throw new Exception("live coverage ABI");
 if(Native.klar_av_idle_seconds(900,0,1)!=60 || Native.klar_av_idle_seconds(300,2,1)!=0)
     throw new Exception("worker lifetime ABI");
 if(Native.GuardFlags("directory",false,true)!=32 || Native.klar_guard_deadline(0,9900,350)!=10000)throw new Exception("directory ABI");
