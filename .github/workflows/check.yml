@@ -18,6 +18,8 @@ jobs:
           "$RUNNER_TEMP/fan-tests"
           rustc --edition 2021 --test Core/daily.rs -o "$RUNNER_TEMP/daily-tests"
           "$RUNNER_TEMP/daily-tests"
+      - name: Check short replies over a persistent antivirus pipe
+        run: ./Tests/AVPipe.command
       - name: Compile and verify app
         run: |
           ./build.command

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 // Each worker owns one engine and one volatile cache. It exits on pipe EOF.
 // Serialise requests, including the download watcher, to keep replies separate.
@@ -76,11 +77,17 @@ final class ResidentAV: @unchecked Sendable {
                 if attempt==0 {during()}
                 var data=Data(),result=Result()
                 var descriptor=pollfd(fd:output.fileDescriptor,events:Int16(POLLIN),revents:0)
+                var buffer=[UInt8](repeating:0,count:65536)
                 readLoop: while !Task.isCancelled {
                     let ready=poll(&descriptor,1,200)
                     if ready==0 || (ready<0 && errno==EINTR){continue}
-                    guard ready>0,let chunk=try output.read(upToCount:65536),!chunk.isEmpty else{break}
-                    data.append(chunk)
+                    guard ready>0 else{break}
+                    // A persistent pipe stays open between requests. Read only the
+                    // bytes already available, never wait for a full buffer or EOF.
+                    let n=buffer.withUnsafeMutableBytes{Darwin.read(descriptor.fd,$0.baseAddress,$0.count)}
+                    if n<0 && errno==EINTR {continue}
+                    guard n>0 else{break}
+                    data.append(contentsOf:buffer.prefix(n))
                     while let end=data.firstIndex(of:10) {
                         let line=String(decoding:data[..<end],as:UTF8.self)
                         data.removeSubrange(...end)
