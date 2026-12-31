@@ -78,12 +78,13 @@ internal static class Native {
     }
     const string Core="klar_core";
     [DllImport(Core)] static extern nuint klar_groups(long[] sizes,nuint count,[Out] int[] order,[Out] int[] scratch);
-    [DllImport(Core)] static extern int klar_category(byte[] ext,nuint length,long size,long threshold,double age,int days);
+    [DllImport(Core,CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int klar_win_flags(string ext,nuint length,long size,double age);
     static readonly string[] labels=["Andre filer","Store filer","Gamle filer","Lokale KI-modeller","Installasjonsfiler"];
-    internal static string Category(FileInfo file,DateTime now){
-        var ext=System.Text.Encoding.UTF8.GetBytes(file.Extension.TrimStart('.').ToLowerInvariant());
-        return labels[klar_category(ext,(nuint)ext.Length,file.Length,100_000_000,(now-file.LastWriteTimeUtc).TotalSeconds,180)];
+    internal static int Flags(string path,long size,double age){
+        var ext=System.IO.Path.GetExtension(path).TrimStart('.');
+        return klar_win_flags(ext,(nuint)ext.Length,size,age);
     }
+    internal static string Label(int flags)=>labels[flags & 7];
     internal static IEnumerable<ArraySegment<int>> Groups(List<Finding> files){
         var sizes=files.Select(f=>f.Size).ToArray();
         var order=new int[sizes.Length];

@@ -46,6 +46,12 @@ pub unsafe extern "C" fn klar_size(
             if e.file_name().as_bytes().first() == Some(&b'.') {
                 continue;
             }
+            // Directory type comes from readdir on APFS. The stack rechecks
+            // with symlink_metadata immediately before entering a directory.
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(e.path());
+                continue;
+            }
             match e.metadata() {
                 Ok(m) if m.is_dir() => stack.push(e.path()),
                 Ok(m) if m.is_file() => total = total.saturating_add(m.len() as i64),
@@ -141,11 +147,10 @@ pub unsafe extern "C" fn klar_sample(
     }
     let map = &mut (*index).samples;
     let key = (size, hash.finish());
-    if let Some(first) = map.insert(key, -1) {
-        return first;
+    match map.entry(key) {
+        std::collections::hash_map::Entry::Vacant(slot) => { slot.insert(id); -2 }
+        std::collections::hash_map::Entry::Occupied(mut slot) => slot.insert(-1),
     }
-    map.insert(key, id);
-    -2
 }
 mod watch;
 mod projects;

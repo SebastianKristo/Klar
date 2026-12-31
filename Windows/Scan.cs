@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Security.Cryptography;
 
 namespace KlarWin;
 
 public sealed record Finding(string Path,long Size,DateTime Modified,string Group,string? Original=null,string? Similar=null) {
+    internal bool? ImageCandidate {get;init;}
     public string? Reference=>Original??Similar;
     public string Relation=>Original!=null?"Identisk med "+Original:Similar!=null?"Ligner på "+Similar:"";
     public string Name=>System.IO.Path.GetFileName(Path);
@@ -71,7 +73,7 @@ public static class Scan {
         }
         return result.ToArray();
     }
-    internal static bool PhotoType(Finding f)=>Path.GetExtension(f.Path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".bmp" or ".tif" or ".tiff";
+    internal static bool PhotoType(Finding f)=>f.ImageCandidate??((Native.Flags(f.Path,f.Size,0)&8)!=0);
     static int ComparePhotos(List<Finding> files,Func<Finding,byte[]?> thumbnail,CancellationToken token,Action<int,int>? progress){
         var exact=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var f in files)if(f.Original!=null){exact.Add(f.Original);exact.Add(f.Path);}
@@ -112,8 +114,9 @@ public static class Scan {
                         if(++count%100==0)progress(count);
                         var date=f.LastWriteTimeUtc;
                         if(tempOnly && date>cutoff)continue;
-                        var group=tempOnly?"Eldre midlertidige filer":Native.Category(f,now);
-                        files.Add(new Finding(f.FullName,f.Length,date,group));
+                        int flags=Native.Flags(f.FullName,f.Length,(now-date).TotalSeconds);
+                        var group=tempOnly?"Eldre midlertidige filer":Native.Label(flags);
+                        files.Add(new Finding(f.FullName,f.Length,date,group){ImageCandidate=(flags&8)!=0});
                     }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
                 }
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
@@ -124,8 +127,15 @@ public static class Scan {
             var groups=Native.Groups(files).ToArray();
             int candidatesCount=groups.Sum(g=>g.Count);
             comparing?.Invoke(0,candidatesCount);
-            byte[]? workspace=null;
-            foreach(var batch in groups){
+            // Keep input immutable while workers read it. Merge in stable group
+            // order so scheduling never decides which file is the original.
+            var copies=new List<Finding>?[groups.Length];
+            var gate=new object();
+            var options=new ParallelOptions { CancellationToken=token,
+                MaxDegreeOfParallelism=candidatesCount<64?1:Math.Min(3,Environment.ProcessorCount) };
+            Parallel.For<byte[]?>(0,groups.Length,options,()=>null,(index,_,workspace)=>{
+                var batch=groups[index];
+                int missed=0;
                 var candidates=new Dictionary<string,List<Finding>>();
                 foreach(var id in batch){
                     token.ThrowIfCancellationRequested();
@@ -134,20 +144,25 @@ public static class Scan {
                         string sample=Sample(f,token);
                         if(!candidates.TryGetValue(sample,out var list))candidates.Add(sample,list=new());
                         list.Add(f);
-                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
+                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){missed++;}
                 }
                 var seen=new Dictionary<string,string>();
                 foreach(var f in candidates.Values.Where(g=>g.Count>1).SelectMany(g=>g).OrderBy(x=>x.Path,StringComparer.Ordinal)){
                     token.ThrowIfCancellationRequested();
                     try{
                         string hash=Digest(f,token,workspace??=new byte[131072]);
-                        if(seen.TryGetValue(hash,out var first))files.Add(f with{Group="Duplikater",Original=first});
+                        if(seen.TryGetValue(hash,out var first))(copies[index]??=new()).Add(f with{Group="Duplikater",Original=first});
                         else seen[hash]=f.Path;
-                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
+                    }catch(Exception e)when(e is IOException or UnauthorizedAccessException){missed++;}
                 }
-                processed+=batch.Count;
-                if(processed%100<batch.Count||processed==candidatesCount)comparing?.Invoke(processed,candidatesCount);
-            }
+                lock(gate){
+                    skipped+=missed;
+                    processed+=batch.Count;
+                    if(processed%100<batch.Count||processed==candidatesCount)comparing?.Invoke(processed,candidatesCount);
+                }
+                return workspace;
+            },_=>{});
+            foreach(var list in copies)if(list!=null)files.AddRange(list);
             if(thumbnail!=null)skipped+=ComparePhotos(files,thumbnail,token,photoProgress);
         }
         token.ThrowIfCancellationRequested();

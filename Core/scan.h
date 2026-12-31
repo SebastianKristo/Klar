@@ -29,6 +29,7 @@ bool klar_discs(const int64_t *sizes,size_t count,int32_t focus,KlarDisc *out);
 bool klar_cpu(const uint64_t *before,const uint64_t *after,double *out);
 int32_t klar_advice(int64_t free_bytes,int64_t total,double memory,double busy_mean,uint32_t samples,int32_t battery,int32_t thermal);
 size_t klar_groups(const int64_t *sizes,size_t count,uint32_t *order,uint32_t *scratch);
+int32_t klar_file_flags(const uint8_t *ext,size_t length,int64_t size,int64_t limit,double age,int32_t days);
 int32_t klar_category(const uint8_t *ext,size_t length,int64_t size,int64_t limit,double age,int32_t days);
 
 typedef struct { int64_t total, peak, pending, rate; } KlarMeter;

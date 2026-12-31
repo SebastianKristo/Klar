@@ -186,3 +186,66 @@ fn sparse_radix_passes() {
         assert_eq!(ids[..n], expected);
     }
 }
+
+// Bit 3 marks a supported photo. Accept ASCII extensions without allocating
+// lowercase strings in either front end. Low bits retain the category ABI.
+fn classify(ext: &[u8], size: i64, limit: i64, age: f64, days: i32, mac: bool) -> i32 {
+    let mut folded = [0u8; 16];
+    let n = if ext.len() <= folded.len() {
+        ext.len()
+    } else {
+        0
+    };
+    for i in 0..n {
+        folded[i] = ext[i].to_ascii_lowercase();
+    }
+    let s = &folded[..n];
+    let image = matches!(s, b"jpg" | b"jpeg" | b"png" | b"tif" | b"tiff" | b"bmp")
+        || (mac && matches!(s, b"heic" | b"heif" | b"webp" | b"avif"));
+    let group = unsafe { klar_category(s.as_ptr(), n, size, limit, age, days) };
+    group | if image { 8 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn klar_file_flags(
+    p: *const u8,
+    n: usize,
+    size: i64,
+    limit: i64,
+    age: f64,
+    days: i32,
+) -> i32 {
+    let ext = if !p.is_null() && n <= 16 {
+        core::slice::from_raw_parts(p, n)
+    } else {
+        &[]
+    };
+    classify(ext, size, limit, age, days, true)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn klar_win_flags(p: *const u16, n: usize, size: i64, age: f64) -> i32 {
+    let mut ext = [0u8; 16];
+    let n = if !p.is_null() && n <= 16 { n } else { 0 };
+    for i in 0..n {
+        ext[i] = u8::try_from(*p.add(i)).unwrap_or(0);
+    }
+    classify(&ext[..n], size, 100_000_000, age, 180, false)
+}
+#[test]
+fn flags() {
+    assert_eq!(classify(b"HeIF", 1, 2, 0., 1, true), 8);
+    assert_eq!(classify(b"TIF", 2, 2, 0., 1, true), 9);
+    assert_eq!(classify(b"MSIXBUNDLE", 1, 2, 0., 1, false), 4);
+    for (s, want) in [
+        ("JpG", 8),
+        ("BMP", 8),
+        ("HeIC", 0),
+        ("ONNX", 3),
+        ("å", 0),
+        ("longextensionlong", 0),
+    ] {
+        let v: Vec<_> = s.encode_utf16().collect();
+        assert_eq!(unsafe { klar_win_flags(v.as_ptr(), v.len(), 1, 0.) }, want);
+    }
+}

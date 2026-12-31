@@ -127,13 +127,15 @@ public partial class Main:Window {
                 ScanBar.IsIndeterminate=false;ScanBar.Maximum=n.total;ScanBar.Value=n.done;
                 UpdateActivity($"Sammenligner bilder  ·  {n.done:N0} av {n.total:N0}");
             });
+            var scanTimer=System.Diagnostics.Stopwatch.StartNew();
             report=await Task.Run(()=>Scan.Run(path,temp,token.Token,((IProgress<int>)progress).Report,lens,roots,(done,total)=>compare.Report((done,total)),photos?Photos.Thumbnail:null,(done,total)=>visual.Report((done,total))));
             token.Token.ThrowIfCancellationRequested();
+            scanTimer.Stop();
             foreach(var item in report.Items)if(item.Reference!=null)copies[item.Path]=item;
             Query.Clear();
             Filter.ItemsSource=new[]{"Alle kategorier"}.Concat(report.Items.Select(x=>x.Group).Distinct().Order()).ToList();
             Filter.SelectedIndex=0;Refresh();
-            Status.Text=$"{report.Count:N0} filer undersøkt   ·   {report.Skipped:N0} hoppet over";
+            Status.Text=$"{report.Count:N0} filer undersøkt   ·   {report.Skipped:N0} hoppet over   ·   {scanTimer.Elapsed.TotalSeconds:N2} s";
             Intro.Visibility=Visibility.Collapsed;Results.Visibility=Visibility.Visible;Fade(Results);Play("finish");
         }catch(Exception ex){
             Play("stop");job=null;Home(this,new RoutedEventArgs());

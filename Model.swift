@@ -100,6 +100,7 @@ import SwiftUI
         stage=a
         let limit=Int64(Int(UserDefaults.standard.string(forKey:"limit") ?? "") ?? 100)*1000000
         let days=Int(UserDefaults.standard.string(forKey:"days") ?? "") ?? 180
+        let started=ProcessInfo.processInfo.systemUptime
         job=Task.detached(priority:.userInitiated){[weak self] in
             let engine=Scanner();engine.check=check;engine.plan=plan;engine.additionalRoots=extras
             let report:@Sendable (Area,[Entry])->Void = { [weak self] part,previous in
@@ -118,13 +119,13 @@ import SwiftUI
                 engine.rows.sort{$0.size>$1.size}
             } else if a == .cloud,let cloud=folderInCloud {engine.add(cloud,cloud.lastPathComponent);engine.rows.sort{$0.size>$1.size}} else if target=="Prosjektfiler" {engine.projects(root)} else {engine.run(a,root,limit,days,report)}
             if Task.isCancelled{return}
-            await self?.finish(engine,id,target)
+            await self?.finish(engine,id,target,ProcessInfo.processInfo.systemUptime-started)
         }
     }
-    func finish(_ engine:Scanner,_ id:UUID,_ target:String){
+    func finish(_ engine:Scanner,_ id:UUID,_ target:String,_ elapsed:Double){
         guard token==id else{return}
         token=UUID();rows=engine.rows;antivirus=engine.antivirus;if !antivirus.isEmpty {record(antivirus);log(antivirus)};skipped=engine.skipped;stage=nil;done=true;filter=target
-        log(area.title+" • \(rows.count) oppføringer • \(skipped) hoppet over")
+        log(area.title+" • \(rows.count) oppføringer • \(skipped) hoppet over • "+String(format:"%.2f s",elapsed))
     }
     func trash(){
         guard selectedOriginals.isEmpty else{return}

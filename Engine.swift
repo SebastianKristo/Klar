@@ -27,7 +27,8 @@ struct Entry:Identifiable {
         let a=try? fm.attributesOfItem(atPath:u.path)
         identity=(try? u.resourceValues(forKeys:[.fileResourceIdentifierKey]))?.fileResourceIdentifier as? Data
         modified=a?[.modificationDate] as? Date
-        allowed=editable && !ProtectedPaths.covers(u.standardizedFileURL.path,paths:ProtectedPaths.paths) && a?[.type] as? FileAttributeType != .typeSymbolicLink && modified != nil
+        let protected = editable ? ProtectedPaths.paths : []
+        allowed=editable && (protected.isEmpty || !ProtectedPaths.covers(u.standardizedFileURL.path,paths:protected)) && a?[.type] as? FileAttributeType != .typeSymbolicLink && modified != nil
     }
     func validate(isolating:Bool=false) throws {
         let current=Entry(URL(fileURLWithPath:url.path),group,size,"",true)
@@ -178,10 +179,11 @@ final class Scanner {
         walk(base,packages:true){u,v in
             let n=Int64(v.fileSize ?? 0)
             guard n>0 else{return}
-            let ext=u.pathExtension.lowercased()
-            let type=ext.utf8CString.withUnsafeBytes{buf in
-                klar_category(buf.bindMemory(to:UInt8.self).baseAddress,buf.count-1,n,limit,-(v.contentModificationDate?.timeIntervalSinceNow ?? 0),Int32(clamping:days))
+            let ext=u.pathExtension
+            let flags=ext.utf8CString.withUnsafeBytes{buf in
+                klar_file_flags(buf.bindMemory(to:UInt8.self).baseAddress,buf.count-1,n,limit,-(v.contentModificationDate?.timeIntervalSinceNow ?? 0),Int32(clamping:days))
             }
+            let type=flags & 7
             if mode == .apps || afterInstallers != nil {
                 if type==4{rows.append(Entry(u,"Installasjonsfiler",n,"",true))}
                 if mode == .apps {return}
@@ -197,7 +199,7 @@ final class Scanner {
             if v.isUbiquitousItem==true || path.contains("/Library/CloudStorage/") || path.contains("/Library/Mobile Documents/") {return}
             let id=Int64(files.count)
             files.append((u,n))
-            if mode == .files,["jpg","jpeg","heic","png","webp","tiff","avif"].contains(ext),
+            if mode == .files,flags & 8 != 0,
                let match=visual(u,index,id),match>=0 {
                 rows.append(Entry(u,"Lignende bilder",n,"Ligner "+files[Int(match)].url.path,true))
             }
@@ -282,11 +284,10 @@ final class Scanner {
                     add(home.appendingPathComponent(path),g,edit)
                 }
             case .guarding:
-                apps(a)
                 if check && !Task.isCancelled {
-                    let result=Shield.inspect(home.appendingPathComponent("Downloads")){self.update?($0)}
+                    let result=Shield.inspect(home.appendingPathComponent("Downloads"),duringScan:{ self.apps(a) }){self.update?($0)}
                     antivirus=result.0;rows+=result.1
-                }
+                } else { apps(a) }
             case .speed:
                 inspectAgents()
                 for dir in ["/Library/LaunchAgents","/Library/LaunchDaemons"] {add(URL(fileURLWithPath:dir),"Bakgrunnstjenester")}

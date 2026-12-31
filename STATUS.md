@@ -1,8 +1,12 @@
-# Klar 4.1.1 for Mac og Windows
+# Klar 4.1.2 for Mac og Windows
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.1.2
+
+Rust velger bildeformater for begge plattformene. Mac kontrollerer appsignaturer mens ClamAV leser Nedlastinger når virussøk er slått på. Se skannetiden under Min aktivitet. Windows sammenligner opptil tre størrelsesgrupper samtidig og viser tiden i resultatlinjen.
 
 ## Nytt i 4.1.1
 
