@@ -7,6 +7,8 @@ using System.Collections.Generic;
 namespace KlarWin;
 internal static class Native {
     [DllImport(Core)] internal static extern ulong klar_live_incomplete(ulong expected,ulong scanned,ulong reused,ulong errors,ulong links);
+    [DllImport(Core)] internal static extern uint klar_av_retention(ulong age,uint pressure,uint monitoring,uint live,uint workers,uint ready);
+    [DllImport(Core)] internal static extern uint klar_av_windows_pressure(uint load);
     [DllImport(Core)] internal static extern uint klar_av_idle_seconds(ulong age,uint pressure,uint enabled);
     [DllImport(Core)] static extern nuint klar_due_batch(double[] deadlines,nuint n,double now,[Out] uint[] result,nuint capacity);
     [DllImport(Core)] internal static extern uint klar_av_size_allowed(ulong size);

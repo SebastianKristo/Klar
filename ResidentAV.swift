@@ -128,8 +128,11 @@ final class ResidentAV: @unchecked Sendable {
             let prefs=UserDefaults.standard
             let enabled=prefs.bool(forKey:"checkFiles") || prefs.bool(forKey:"watch")
             let age=UInt64(max(0,ProcessInfo.processInfo.systemUptime-since))
-            let keepWarm=enabled && (self === Self.live || Self.statusLock.withLock {Self.engines.count==1})
-            let delay=klar_av_idle_seconds(age,pressure,keepWarm ? 1:0)
+            guard let worker=self.worker else {return}
+            let delay=Self.statusLock.withLock {
+                klar_av_retention(age,pressure,enabled ? 1:0,self === Self.live ? 1:0,
+                    UInt32(Self.engines.count),Self.engines[ObjectIdentifier(worker)]==true ? 1:0)
+            }
             if delay==0 {self.stop()} else {self.scheduleStop(since:since,after:delay)}
         }
         idle=timer

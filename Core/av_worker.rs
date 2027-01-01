@@ -1,4 +1,5 @@
 mod av;
+mod av_wire;
 mod guard;
 mod schedule;
 use std::collections::{HashMap, HashSet};
@@ -19,6 +20,7 @@ use std::{
 };
 type Ptr = *mut c_void;
 extern "C" {
+    fn clock() -> core::ffi::c_ulong;
     fn pthread_get_qos_class_np(thread: Ptr, class: *mut u32, relative: *mut i32) -> i32;
     fn pthread_self() -> Ptr;
     fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
@@ -29,8 +31,29 @@ extern "C" {
     fn CC_SHA256_Final(out: *mut u8, ctx: Ptr) -> i32;
 }
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    if bytes.is_empty() { return String::new(); }
+    let mut out=vec![0u8;bytes.len()*2];
+    assert!(unsafe { av_wire::klar_av_hex(bytes.as_ptr(),bytes.len(),out.as_mut_ptr(),out.len(),false) });
+    String::from_utf8(out).expect("ASCII hex")
 }
+
+fn request_path(token:&str) -> io::Result<PathBuf> {
+    let mut raw=vec![0u8;token.len()/2];
+    if !unsafe { av_wire::klar_av_hex(token.as_ptr(),token.len(),raw.as_mut_ptr(),raw.len(),true) } {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(PathBuf::from(OsStr::from_bytes(&raw)))
+}
+
+#[test]
+fn never_truncate_bad_requests() {
+    for token in ["", "2f0", "zz", "00", "2f0061"] {
+        assert!(request_path(token).is_err());
+    }
+    let bytes=b"/ab c\n\xff";
+    assert_eq!(request_path(&hex(bytes)).unwrap().as_os_str().as_bytes(),bytes);
+}
+
 fn stamp(m: &fs::Metadata) -> [u64; 5] {
     [
         m.dev(),
@@ -247,6 +270,15 @@ fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<Vec<PathBuf>> {
     }
     groups
 }
+// Consume one request before replying, even when an update raced preload.
+// Closing the pipe early would make the client see EPIPE instead of RELOAD.
+fn reload_request() -> io::Result<()> {
+    if io::stdin().lock().lines().next().transpose()?.is_some() {
+        println!("RELOAD");
+    }
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let base = match std::env::args().nth(1).as_deref() {
         Some("/opt/homebrew") => "/opt/homebrew",
@@ -296,17 +328,22 @@ fn main() -> io::Result<()> {
             && pthread_get_qos_class_np(pthread_self(), &mut previous, &mut relative) == 0
             && previous != 0 && previous < 0x19
             && pthread_set_qos_class_self_np(0x19, 0) == 0;
+        let mut obsolete = false;
+        let cpu_start = if timing { clock() } else { 0 };
         let mut load = std::time::Duration::ZERO;
         let engine = av::open_with_progress(&api, db_path.as_ptr(), |count| {
             load = started.elapsed();
-            if timing { eprintln!("load={:.3}s signatures={count}",load.as_secs_f64()); }
+            if timing { eprintln!("load={:.3}s signatures={count} cpu={:.3}s qos={previous:x} raised={raised}",load.as_secs_f64(),clock().wrapping_sub(cpu_start) as f64/1e6); }
+            obsolete = db_stamp(&db).map_or(true, |snapshot| snapshot != generation);
+            !obsolete
         });
         if timing && !engine.is_null() {
-            eprintln!("compile={:.3}s", (started.elapsed()-load).as_secs_f64());
+            eprintln!("compile={:.3}s total_cpu={:.3}s", (started.elapsed()-load).as_secs_f64(),clock().wrapping_sub(cpu_start) as f64/1e6);
         }
         if raised {
             pthread_set_qos_class_self_np(previous, relative);
         }
+        if obsolete { return reload_request(); }
         if engine.is_null() {
             return Ok(());
         }
@@ -318,7 +355,7 @@ fn main() -> io::Result<()> {
     };
     // Out-of-band signal. Never mix diagnostics with scan verdicts.
     if std::env::var_os("KLAR_READY_SIGNAL").is_some() {
-        if generation != db_stamp(&db)? { return Ok(()); }
+        if generation != db_stamp(&db)? { return reload_request(); }
         eprintln!("KLAR_AV_READY");
     }
     for line in io::stdin().lock().lines() {
@@ -329,12 +366,7 @@ fn main() -> io::Result<()> {
         }
         let mut stack = vec![];
         for part in line.split_whitespace() {
-            let raw = part
-                .as_bytes()
-                .chunks_exact(2)
-                .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-                .collect::<Vec<_>>();
-            stack.push(PathBuf::from(OsStr::from_bytes(&raw)));
+            stack.push(request_path(part)?);
         }
         let (mut count, mut hits, mut errors) = (0, 0, 0);
         let mut links = 0usize;

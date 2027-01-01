@@ -168,6 +168,9 @@ internal sealed class Antivirus {
         inactiveSince=Environment.TickCount64;
         idle.Change(TimeSpan.FromMinutes(1),Timeout.InfiniteTimeSpan);
     }
+    [StructLayout(LayoutKind.Sequential,Size=64)]
+    struct PhysicalMemory { public uint Size,Load; }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref PhysicalMemory memory);
     void CheckIdle(){
         // A simultaneous Prepare may hold the gate briefly without
         // scheduling a new timer. A real scan always re-arms on exit.
@@ -177,13 +180,14 @@ internal sealed class Antivirus {
         }
         try{
             if(worker==null)return;
-            var memory=GC.GetGCMemoryInfo();
-            var ratio=memory.HighMemoryLoadThresholdBytes>0 ?
-                (double)memory.MemoryLoadBytes/memory.HighMemoryLoadThresholdBytes : 0;
-            uint pressure=ratio>=1?2u:ratio>0 && ratio<0.8?0u:1u;
+            // Sample system load at the decision point. GC snapshots can
+            // be stale for an idle application with no recent collections.
+            var memory=new PhysicalMemory{Size=(uint)Marshal.SizeOf<PhysicalMemory>()};
+            uint pressure=Native.klar_av_windows_pressure(GlobalMemoryStatusEx(ref memory)?memory.Load:uint.MaxValue);
             var age=(ulong)Math.Max(0,Environment.TickCount64-inactiveSince)/1000;
-            bool keepWarm=Monitoring && (ReferenceEquals(this,background)||engines.Count==1);
-            uint seconds=Native.klar_av_idle_seconds(age,pressure,keepWarm?1u:0u);
+            uint seconds=Native.klar_av_retention(age,pressure,Monitoring?1u:0u,
+                ReferenceEquals(this,background)?1u:0u,(uint)engines.Count,
+                engines.TryGetValue(worker,out var ready)&&ready?1u:0u);
             if(seconds==0)Stop();
             else idle.Change(TimeSpan.FromSeconds(seconds),Timeout.InfiniteTimeSpan);
         }finally{gate.Release();}

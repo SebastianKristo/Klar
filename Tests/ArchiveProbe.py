@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
     marker = b"KLAR-ARCHIVE-TEST-2026-ABCDEFGHIJ"
     signature = db / 'local.ndb'
     signature.write_text('Klar.Test:0:*:' + marker.hex() + '\n')
-    for module in ('av', 'guard', 'schedule'):
+    for module in ('av', 'av_wire', 'guard', 'schedule'):
         shutil.copy(root / f'Core/{module}.rs', work)
     source = (root / 'Core/av_worker.rs').read_text()
     original = 'PathBuf::from(format!("{base}/var/lib/clamav"))'

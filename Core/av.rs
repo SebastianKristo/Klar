@@ -15,12 +15,16 @@ pub struct Api {
 }
 #[no_mangle]
 pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
-    open_with_progress(api, db, |_| {})
+    open_with_progress(api, db, |_| true)
 }
 
 // Signal the end of signature loading separately from compilation. A loaded
 // database alone never means the engine is ready to scan.
-pub unsafe fn open_with_progress(api: &Api, db: *const c_char, loaded: impl FnOnce(u32)) -> Ptr {
+pub unsafe fn open_with_progress(
+    api: &Api,
+    db: *const c_char,
+    loaded: impl FnOnce(u32) -> bool,
+) -> Ptr {
     let v = (api.version)();
     if v.is_null()
         || *v != 49
@@ -51,8 +55,9 @@ pub unsafe fn open_with_progress(api: &Api, db: *const c_char, loaded: impl FnOn
         (api.free)(engine);
         return core::ptr::null_mut();
     }
-    loaded(signatures);
-    if (api.compile)(engine) != 0 {
+    // A concurrent database replacement makes the engine unusable.
+    // Discard it before spending time compiling obsolete signatures.
+    if !loaded(signatures) || (api.compile)(engine) != 0 {
         (api.free)(engine);
         return core::ptr::null_mut();
     }
@@ -241,9 +246,14 @@ mod engine_test {
         };
         unsafe {
             let mut count = 0;
-            assert!(open_with_progress(&api, c"db".as_ptr(), |n| count = n).is_null());
+            assert!(open_with_progress(&api, c"db".as_ptr(), |n| {
+                count = n;
+                true
+            })
+            .is_null());
             assert_eq!(count, 13);
             api.compile = ok;
+            assert!(open_with_progress(&api, c"db".as_ptr(), |_| false).is_null());
             let engine = klar_av_open(&api, c"db".as_ptr());
             assert!(!engine.is_null());
             let mut label = core::ptr::null();

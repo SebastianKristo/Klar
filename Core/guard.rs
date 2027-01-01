@@ -400,3 +400,41 @@ fn live_coverage_needs_an_answer_per_file() {
     assert_eq!(klar_live_incomplete(2, u64::MAX, 1, 0, 0), 2);
     assert_eq!(klar_live_incomplete(0, 0, 0, 0, 0), 0);
 }
+
+// Only one idle worker gets extended retention. When both are alive the live
+// monitor wins. A worker that is still loading is not idle yet, but a stalled
+// speculative preload must not keep resources indefinitely. Busy requests
+// never invoke this policy (hosts must hold the worker gate).
+#[no_mangle]
+pub extern "C" fn klar_av_retention(
+    age: u64, pressure: u32, monitoring: u32, live: u32, workers: u32, ready: u32,
+) -> u32 {
+    if ready == 0 {
+        let budget = if pressure >= 2 { 300 } else { 900 };
+        return u64::saturating_sub(budget, age).min(60) as u32;
+    }
+    let retain = monitoring == 1 && (live == 1 || workers == 1);
+    klar_av_idle_seconds(age, pressure, retain as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn klar_av_windows_pressure(load: u32) -> u32 {
+    match load {
+        0..=74 => 0,
+        94..=100 => 2,
+        _ => 1, // includes missing information
+    }
+}
+
+#[test]
+fn only_one_warm_engine_and_bounded_preload() {
+    assert_eq!(klar_av_retention(900,0,1,0,1,1),60);
+    assert_eq!(klar_av_retention(900,0,1,0,2,1),0);
+    assert_eq!(klar_av_retention(900,0,1,1,2,1),60);
+    assert_eq!(klar_av_retention(900,0,1,1,1,0),0);
+    assert_eq!(klar_av_retention(300,2,1,1,1,0),0);
+    assert_eq!(klar_av_windows_pressure(74),0);
+    assert_eq!(klar_av_windows_pressure(75),1);
+    assert_eq!(klar_av_windows_pressure(94),2);
+    assert_eq!(klar_av_windows_pressure(u32::MAX),1);
+}
