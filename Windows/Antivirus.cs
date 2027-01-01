@@ -16,11 +16,21 @@ namespace KlarWin;
 // libclamav ABI. A database change ends the worker and drops its entire cache.
 internal sealed class VirusEngine {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    delegate void Loaded(uint count);
-    [DllImport("klar_core")] static extern IntPtr klar_av_open_observed(IntPtr[] api,[MarshalAs(UnmanagedType.LPUTF8Str)]string db,Loaded loaded);
-    static void Compiling(uint count){
+    delegate uint Loaded(uint count);
+    [DllImport("klar_core")] static extern IntPtr klar_av_open_checked(IntPtr[] api,[MarshalAs(UnmanagedType.LPUTF8Str)]string db,Loaded loaded);
+    internal sealed class DatabaseChanged : IOException {}
+    (string,long,long,FileAttributes)[] Snapshot() =>
+        new DirectoryInfo(db).GetFiles().OrderBy(f=>f.Name,StringComparer.Ordinal)
+            .Select(f=>(f.Name,f.Length,f.LastWriteTimeUtc.Ticks,f.Attributes)).ToArray();
+    readonly (string,long,long,FileAttributes)[] initial;
+    bool stale;
+    uint Compiling(uint count){
         // Never let an exception unwind through a Rust/C boundary.
-        try{Console.Error.WriteLine("KLAR_AV_COMPILING");}catch(Exception){}
+        try{
+            if(!initial.SequenceEqual(Snapshot())){stale=true;return 0;}
+            Console.Error.WriteLine("KLAR_AV_COMPILING");
+            return 1;
+        }catch(Exception){stale=true;return 0;}
     }
     [DllImport("klar_core")] static extern int klar_av_file(IntPtr[] api,IntPtr engine,[MarshalAs(UnmanagedType.LPUTF8Str)]string file,out IntPtr virus);
     [DllImport("klar_core")] static extern int klar_av_cache(IntPtr table,byte[] key,int status);
@@ -53,6 +63,7 @@ internal sealed class VirusEngine {
     }
     internal VirusEngine(string library,string database){
         db=database;
+        initial=Snapshot();
         // Resolve the DLL while hashing. Both must finish before cl_load.
         var digest=Task.Run(Stamp);
         try {
@@ -61,8 +72,10 @@ internal sealed class VirusEngine {
             string[] names=["cl_init","cl_engine_new","cl_load","cl_engine_compile","cl_retver","cl_engine_set_num","cl_engine_free","cl_scanfile"];
             api=names.Select(n=>NativeLibrary.GetExport(lib,n)).ToArray();
         } finally { generation=digest.GetAwaiter().GetResult(); }
-        engine=klar_av_open_observed(api,db,Compiling);
-        if(engine==IntPtr.Zero||Stamp()!=generation)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
+        engine=klar_av_open_checked(api,db,Compiling);
+        if(stale)throw new DatabaseChanged();
+        if(engine!=IntPtr.Zero && Stamp()!=generation)throw new DatabaseChanged();
+        if(engine==IntPtr.Zero)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
     }
     sealed class CopyState {internal bool Clean;}
     int Check(FileInfo f,List<string> threats,IncrementalHash sha,byte[] buffer,
@@ -232,6 +245,8 @@ internal sealed class Antivirus {
                 Console.WriteLine(JsonSerializer.Serialize(result));
                 if(result=="RELOAD")return;
             }
+        }catch(VirusEngine.DatabaseChanged){
+            if(Console.ReadLine()!=null)Console.WriteLine(JsonSerializer.Serialize("RELOAD"));
         }catch(Exception e){Console.WriteLine(JsonSerializer.Serialize("Skanning feilet. "+e.Message));}
     }
     void Stop(){

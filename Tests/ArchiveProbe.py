@@ -46,3 +46,8 @@ with tempfile.TemporaryDirectory() as tmp:
     decisions = [s for s in (work / 'probe.log').read_text().splitlines() if s.startswith('verified decision')]
     assert decisions == ['verified decision 0', 'verified decision 1', 'verified decision 1'], decisions
     print('OK: archive, cache, changed file, repeat alert, signature reload')
+    # Exercise the process boundary with the same compressed fixture.
+    subprocess.run([root / 'Endpoint/check.command'], cwd=root, check=True)
+    (work / 'fdworker').symlink_to(root / '.checks/fdworker')
+    signature.write_text('Klar.Test:0:*:' + marker.hex() + '\n')
+    subprocess.run([root / '.checks/fdprobe', str(brew)], cwd=work, env=env, check=True, timeout=15)

@@ -21,10 +21,10 @@ pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
 // Both platforms report the transition to compilation. This callback
 // cannot turn a failed load into a successful one or mark the engine ready.
 #[no_mangle]
-pub unsafe extern "C" fn klar_av_open_observed(
-    api: &Api, db: *const c_char, loaded: extern "C" fn(u32),
+pub unsafe extern "C" fn klar_av_open_checked(
+    api: &Api, db: *const c_char, loaded: extern "C" fn(u32) -> u32,
 ) -> Ptr {
-    open_with_progress(api, db, |count| { loaded(count); true })
+    open_with_progress(api, db, |count| loaded(count) == 1)
 }
 
 // Signal the end of signature loading separately from compilation. A loaded
@@ -263,6 +263,10 @@ mod engine_test {
             assert_eq!(count, 13);
             api.compile = ok;
             assert!(open_with_progress(&api, c"db".as_ptr(), |_| false).is_null());
+            extern "C" fn stale(_: u32) -> u32 { 0 }
+            extern "C" fn fresh(n: u32) -> u32 { u32::from(n == 13) }
+            assert!(klar_av_open_checked(&api, c"db".as_ptr(), stale).is_null());
+            assert!(!klar_av_open_checked(&api, c"db".as_ptr(), fresh).is_null());
             let engine = klar_av_open(&api, c"db".as_ptr());
             assert!(!engine.is_null());
             let mut label = core::ptr::null();

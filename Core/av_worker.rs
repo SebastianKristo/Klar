@@ -1,7 +1,11 @@
 #[cfg(klar_archive_test)]
 #[path = "../Endpoint/verdict.rs"]
 mod verdict;
-#[cfg(klar_archive_test)]
+#[cfg(klar_descriptor_worker)]
+#[path = "../Endpoint/transport.rs"]
+#[allow(dead_code)]
+mod transport;
+#[cfg(any(klar_archive_test,klar_descriptor_worker))]
 #[path = "../Endpoint/host.rs"]
 mod host;
 mod av;
@@ -294,6 +298,7 @@ fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<PathGroup> {
 // Consume one request before replying, even when an update raced preload.
 // Closing the pipe early would make the client see EPIPE instead of RELOAD.
 fn reload_request() -> io::Result<()> {
+    if cfg!(klar_descriptor_worker) { return Err(io::ErrorKind::Interrupted.into()); }
     if io::stdin().lock().lines().next().transpose()?.is_some() {
         println!("RELOAD");
     }
@@ -301,6 +306,17 @@ fn reload_request() -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
+    #[cfg(klar_descriptor_worker)]
+    let channel = {
+        use std::os::fd::BorrowedFd;
+        extern "C" { fn geteuid() -> u32; fn getuid() -> u32; }
+        if unsafe { geteuid() == 0 || getuid() != geteuid() } {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let socket = std::os::unix::net::UnixStream::from(unsafe { BorrowedFd::borrow_raw(0) }.try_clone_to_owned()?);
+        socket.peer_addr()?;
+        socket
+    };
     let base = match std::env::args().nth(1).as_deref() {
         Some("/opt/homebrew") => "/opt/homebrew",
         Some("/usr/local") => "/usr/local",
@@ -380,14 +396,19 @@ fn main() -> io::Result<()> {
             table: Mutex::new(vec![0; av::SLOTS * 33]),
         }
     };
-    #[cfg(klar_archive_test)]
+    #[cfg(any(klar_archive_test,klar_descriptor_worker))]
     let engine = Box::leak(Box::new(engine));
-    #[cfg(klar_archive_test)]
+    #[cfg(any(klar_archive_test,klar_descriptor_worker))]
     host::attach(engine,db.clone(),generation.clone())?;
     // Out-of-band signal. Never mix diagnostics with scan verdicts.
     if std::env::var_os("KLAR_READY_SIGNAL").is_some() {
         if generation != db_stamp(&db)? { return reload_request(); }
         eprintln!("KLAR_AV_READY");
+    }
+    #[cfg(klar_descriptor_worker)]
+    if cfg!(klar_descriptor_worker) {
+        if generation != db_stamp(&db)? { return reload_request(); }
+        return transport::serve(channel, host::scan_fd);
     }
     for line in io::stdin().lock().lines() {
         let line = line?;
