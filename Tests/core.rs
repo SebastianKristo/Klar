@@ -61,3 +61,23 @@ fn wide_tree_exact_counts() {
     fs::remove_dir_all(base).unwrap();
     assert_eq!((size,errors),(8256,0));
 }
+
+#[test]
+fn directory_retest_distinguishes_missing_and_replaced_paths() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("klar-retest-{}",std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let check = |p:&std::path::Path| {
+        let c=CString::new(p.as_os_str().as_bytes()).unwrap();
+        unsafe {core_scan::klar_directory_access(c.as_ptr())}
+    };
+    assert_eq!(check(&root),1);
+    let child=root.join("child");
+    assert_eq!(check(&child),3);
+    fs::write(&child,b"test").unwrap();
+    assert_eq!(check(&child),0);
+    assert_eq!(check(&root),1);
+    symlink(&root,root.join("link")).unwrap();
+    assert_eq!(check(&root.join("link")),0);
+    fs::remove_dir_all(root).unwrap();
+}

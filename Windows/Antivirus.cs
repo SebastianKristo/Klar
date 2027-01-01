@@ -34,8 +34,9 @@ internal sealed class VirusEngine {
         }
         // Overlap independent signature files, never their contribution to
         // the generation digest. Preserve ordinal filename and hash order.
-        if(rows.Length>1 && Environment.ProcessorCount>=4)
-            Parallel.For(0,rows.Length,new ParallelOptions{MaxDegreeOfParallelism=2},ReadDigest);
+        int lanes=(int)Native.klar_digest_workers((uint)Environment.ProcessorCount,(uint)rows.Length,Antivirus.Pressure());
+        if(lanes>1)
+            Parallel.For(0,rows.Length,new ParallelOptions{MaxDegreeOfParallelism=lanes},ReadDigest);
         else for(int i=0;i<rows.Length;i++)ReadDigest(i);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         for(int i=0;i<rows.Length;i++){
@@ -113,8 +114,9 @@ internal sealed class VirusEngine {
             ulong largest=0;
             uint[]? order=filesOnly || batch.Count<2 ? null : Native.ScanOrder(batch.Select(Native.ScanCost).ToArray(),out largest);
             int next=-1;
-            uint requested=Native.klar_batch_workers((uint)Environment.ProcessorCount,(uint)batch.Count,largest);
-            Parallel.For(0,(int)Native.klar_av_limit_workers(requested,Antivirus.Pressure()),worker=>{
+            int lanes=batch.Count==1?1:(int)Native.klar_scan_workers((uint)Environment.ProcessorCount,
+                (uint)batch.Count,largest,Antivirus.Pressure(),8);
+            void ProcessBatch(int worker){
                 using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer=new byte[65536];
                 int i;
@@ -133,7 +135,9 @@ internal sealed class VirusEngine {
                         Interlocked.Increment(ref skipped);
                     }
                 }
-            });
+            }
+            if(lanes==1)ProcessBatch(0);
+            else Parallel.For(0,lanes,ProcessBatch);
             if(Native.klar_batch_complete((uint)batch.Count,(uint)(scanned-s),(uint)(cached-c),(uint)(skipped-e0),(uint)(links-l))==0)
                 throw new IOException("Ufullstendig filregnskap i ClamAV.");
             batch.Clear();

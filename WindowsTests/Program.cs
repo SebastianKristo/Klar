@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using KlarWin;
 if(Native.klar_av_limit_workers(8,2)!=1 || Native.klar_av_limit_workers(8,1)!=2)throw new Exception("pressure ABI");
+if(Native.klar_digest_workers(8,3,1)!=1 || Native.klar_scan_workers(8,48,0,1,8)!=2)throw new Exception("scan scheduling ABI");
 if(Native.DefenderState("1111")!=1 || Native.DefenderState("1110")!=2 ||
    Native.DefenderState("1?11")!=0 || Native.klar_defender_event(1118)!=3)
     throw new Exception("Defender status ABI");

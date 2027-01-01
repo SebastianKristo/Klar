@@ -96,47 +96,49 @@ impl Engine {
         let expected = paths.len();
         let groups = group_paths(paths);
         let cursor = AtomicUsize::new(0);
-        let cores = std::thread::available_parallelism().map_or(2, usize::from);
-        let requested = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(4);
-        let threads = guard::klar_av_limit_workers(requested, guard::klar_av_mac_pressure()) as usize;
+        let threads = if groups.len()==1 {1} else {
+            let cores = std::thread::available_parallelism().map_or(2, usize::from);
+            schedule::klar_scan_workers(cores as u32,groups.len() as u32,0,
+                                        guard::klar_av_mac_pressure(),4) as usize
+        };
         let retry = Mutex::new(Vec::new());
-        let mut result = std::thread::scope(|scope| {
-            let jobs: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut buf = vec![0u8; 256 * 1024];
-                        let mut stats = (0, 0, 0);
-                        // Scoped workers exit at the end of this request. Live
-                        // events (up to 48) retain their background priority.
-                        if groups.len() > 48 {
-                            unsafe {
-                                pthread_set_qos_class_self_np(0x19, 0);
-                            }
-                        }
-                        while let Some(group) = groups.get(cursor.fetch_add(1, Ordering::Relaxed)) {
-                            let mut copies = HashSet::new();
-                            for path in group {
-                                let pool = if group.len() > 1 {
-                                    Some(&mut copies)
-                                } else {
-                                    None
-                                };
-                                match self.file(path, &mut buf, pool) {
-                                    Ok(-1) => stats.1 += 1,
-                                    Ok(0 | 1) => stats.0 += 1,
-                                    Ok(4) => retry.lock().unwrap().push(path),
-                                    _ => stats.2 += 1,
-                                }
-                            }
-                        }
-                        stats
-                    })
-                })
-                .collect();
-            jobs.into_iter()
-                .map(|j| j.join().unwrap())
-                .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
-        });
+        let run = || {
+            let mut buf = vec![0u8; 256 * 1024];
+            let mut stats = (0, 0, 0);
+            // Scoped workers exit at the end of this request. Live
+            // events (up to 48) retain their background priority.
+            if threads > 1 && groups.len() > 48 {
+                unsafe {
+                    pthread_set_qos_class_self_np(0x19, 0);
+                }
+            }
+            while let Some(group) = groups.get(cursor.fetch_add(1, Ordering::Relaxed)) {
+                let mut copies = HashSet::new();
+                for path in group.iter() {
+                    let pool = if !group.rest.is_empty() {
+                        Some(&mut copies)
+                    } else {
+                        None
+                    };
+                    match self.file(path, &mut buf, pool) {
+                        Ok(-1) => stats.1 += 1,
+                        Ok(0 | 1) => stats.0 += 1,
+                        Ok(4) => retry.lock().unwrap().push(path),
+                        _ => stats.2 += 1,
+                    }
+                }
+            }
+            stats
+        };
+        // A single live event needs neither another OS thread nor a QoS
+        // change on this persistent worker. Keep the same retry accounting.
+        let mut result = if threads == 1 { run() } else {
+            std::thread::scope(|scope| {
+                let jobs: Vec<_> = (0..threads).map(|_| scope.spawn(&run)).collect();
+                jobs.into_iter().map(|j| j.join().unwrap())
+                    .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
+            })
+        };
         // Retry changed files and timeouts once, without competing workers.
         // Reopen and hash again. Never reuse an incomplete verdict.
         let retry = retry.into_inner().unwrap();
@@ -247,14 +249,24 @@ impl Engine {
         Ok(status)
     }
 }
-fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<Vec<PathBuf>> {
+// Avoid an allocation for every singleton in an 8192-file batch.
+struct PathGroup { first:PathBuf, rest:Vec<PathBuf> }
+impl PathGroup {
+    fn iter(&self)->impl Iterator<Item=&PathBuf> {
+        std::iter::once(&self.first).chain(&self.rest)
+    }
+}
+fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<PathGroup> {
+    if paths.len()==1 {
+        return vec![PathGroup {first: std::mem::take(&mut paths[0].1), rest:Vec::new()}];
+    }
     let costs: Vec<_> = paths.iter().map(|(size, path)| {
         schedule::cost(path.as_os_str().as_bytes(), *size)
     }).collect();
     let mut order = vec![0; paths.len()];
     schedule::scan_order(&costs, &mut order);
     let mut keys = HashMap::new();
-    let mut groups: Vec<Vec<PathBuf>> = Vec::new();
+    let mut groups: Vec<PathGroup> = Vec::with_capacity(paths.len());
     for i in order {
         let (size, path) = std::mem::take(&mut paths[i as usize]);
         let raw = path.as_os_str().as_bytes();
@@ -263,11 +275,11 @@ fn group_paths(paths: &mut Vec<(u64, PathBuf)>) -> Vec<Vec<PathBuf>> {
                 .entry((size, path.file_name().unwrap_or_default().to_owned()))
                 .or_insert(groups.len());
             if index < groups.len() {
-                groups[index].push(path);
+                groups[index].rest.push(path);
                 continue;
             }
         }
-        groups.push(vec![path]);
+        groups.push(PathGroup { first:path, rest:Vec::new() });
     }
     groups
 }
@@ -487,4 +499,20 @@ mod tests {
         fs::remove_file(path).unwrap();
         assert_eq!(ATTEMPTS.load(Ordering::Relaxed), 4);
     }
+}
+
+
+#[test]
+fn grouping_preserves_every_path_and_keeps_distinct_inputs_separate() {
+    let mut paths:Vec<_>=["/a/p.png","/b/p.png","/c/run","/d/run","/e/p.png"]
+        .into_iter().enumerate().map(|(i,p)|(if i==4 {9} else {8},PathBuf::from(p))).collect();
+    let mut expected:Vec<_>=paths.iter().map(|x|x.1.clone()).collect();
+    let groups=group_paths(&mut paths);
+    assert_eq!(groups.len(),4);
+    let mut actual:Vec<_>=groups.iter().flat_map(PathGroup::iter).cloned().collect();
+    actual.sort();
+    expected.sort();
+    assert_eq!(actual,expected);
+    let mut one=vec![(0,PathBuf::from("/test"))];
+    assert_eq!(group_paths(&mut one)[0].first, PathBuf::from("/test"));
 }

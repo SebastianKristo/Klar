@@ -107,7 +107,7 @@ struct Highlights:View {
     }
     @ViewBuilder var upper:some View {
         switch a {
-        case .clean:tile(amount("Papirkurv")+" i papirkurven","Kontroller innholdet før du tømmer den i Finder.","trash.fill","Papirkurv",action:"Åpne",perform:{NSWorkspace.shared.open(home.appendingPathComponent(".Trash"))})
+        case .clean:tile(amount("Papirkurv")+" i papirkurven","Summen av filstørrelsene kan være større enn plassen du får tilbake. Se gjennom filene i Finder.","trash.fill","Papirkurv",action:"Åpne",perform:{NSWorkspace.shared.open(home.appendingPathComponent(".Trash"))})
         case .speed:tile("\(group("Brukeragenter").count) brukeragenter","Se hva som kan starte når du logger inn.","person.crop.circle.fill","Brukeragenter",action:"Innstillinger",perform:{openLink("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")})
         case .guarding:tile("\(group("Tilgangsforespørsler").count) apper ber om tilgang","Se erklærte behov for blant annet kamera og mikrofon. Kontroller tillatelser i Systeminnstillinger.","video.fill","Tilgangsforespørsler")
         default:tile("\(group("Lignende bilder").count) lignende bilder","Sammenlign bildene før du velger hvilke du vil beholde.","photo.on.rectangle.angled","Lignende bilder")

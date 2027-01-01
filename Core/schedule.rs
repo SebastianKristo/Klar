@@ -155,3 +155,28 @@ fn ordering_is_a_complete_permutation() {
         assert_eq!(order,expected);
     }
 }
+
+// Keep signature hashing parallel only when there is room for its buffers.
+// This changes concurrency, never the number or order of digests in a stamp.
+#[no_mangle]
+pub extern "C" fn klar_digest_workers(cores:u32, files:u32, pressure:u32)->u32 {
+    files.min(if cores >= 4 && pressure == 0 {2} else {1})
+}
+
+#[no_mangle]
+pub extern "C" fn klar_scan_workers(cores:u32, files:u32, largest:u64, pressure:u32, ceiling:u32)->u32 {
+    let workers=klar_batch_workers(cores,files,largest).min(ceiling.max(1));
+    super::guard::klar_av_limit_workers(workers,pressure)
+}
+
+#[test]
+fn worker_limits_preserve_progress(){
+    assert_eq!(klar_digest_workers(8,4,0),2);
+    assert_eq!(klar_digest_workers(8,4,1),1);
+    assert_eq!(klar_digest_workers(1,4,0),1);
+    for p in 0..=3 {
+        assert_eq!(klar_scan_workers(16,0,0,p,4),0);
+        assert_eq!(klar_scan_workers(16,1,0,p,4),1);
+        assert_eq!(klar_scan_workers(16,512,0,p,4),[4,2,1,2][p as usize]);
+    }
+}

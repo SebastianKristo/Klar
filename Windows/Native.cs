@@ -20,6 +20,8 @@ internal static class Native {
     [DllImport(Core)] static extern nuint klar_due_batch(double[] deadlines,nuint n,double now,[Out] uint[] result,nuint capacity);
     [DllImport(Core)] internal static extern uint klar_av_size_allowed(ulong size);
     [DllImport(Core)] internal static extern uint klar_batch_complete(uint expected,uint scanned,uint reused,uint errors,uint links);
+    [DllImport(Core)] internal static extern uint klar_digest_workers(uint cores,uint files,uint pressure);
+    [DllImport(Core)] internal static extern uint klar_scan_workers(uint cores,uint files,ulong largest,uint pressure,uint ceiling);
     [DllImport(Core)] internal static extern uint klar_batch_workers(uint cores,uint files,ulong largestCost);
     [DllImport(Core)] static extern ulong klar_scan_cost(byte[] name,nuint length,ulong bytes);
     internal static uint[] Due(double[] deadlines,long now){

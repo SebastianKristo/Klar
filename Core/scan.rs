@@ -238,3 +238,27 @@ mod fan_policy;
 mod guard;
 mod av_wire;
 mod schedule;
+
+/// Check only a previously denied directory. Do not treat missing paths,
+/// replaced symlinks or a failed first directory read as restored access.
+#[no_mangle]
+pub unsafe extern "C" fn klar_directory_access(path: *const c_char) -> u32 {
+    use std::io::ErrorKind;
+    if path.is_null() { return 0; }
+    let p = std::path::Path::new(OsStr::from_bytes(CStr::from_ptr(path).to_bytes()));
+    if !p.is_absolute() { return 0; }
+    let check = || -> std::io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        let before = fs::symlink_metadata(p)?;
+        if !before.is_dir() { return Ok(false); }
+        fs::read_dir(p)?.next().transpose()?;
+        let after = fs::symlink_metadata(p)?;
+        Ok(after.is_dir() && before.dev()==after.dev() && before.ino()==after.ino())
+    };
+    match check() {
+        Ok(true) => 1,
+        Err(e) if e.kind()==ErrorKind::PermissionDenied => 2,
+        Err(e) if e.kind()==ErrorKind::NotFound => 3,
+        _ => 0,
+    }
+}
