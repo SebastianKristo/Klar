@@ -9,6 +9,8 @@ enum Utility {static func binary(_ name:String)->String? {"/opt/homebrew/bin/"+n
   try Data("klar test".utf8).write(to:file)
   ResidentAV.live.prepare()
   ResidentAV.shared.prepare()
+  for _ in 0..<300 where ResidentAV.loadStatus != "Kompilerer signaturer …" {Thread.sleep(forTimeInterval:0.01)}
+  precondition(ResidentAV.loadStatus=="Kompilerer signaturer …")
   for (i,n) in [0,1,0].enumerated() {
     if n==0 {try Data(UUID().uuidString.utf8).write(to:file)}
     let r=(i==0 ? ResidentAV.live:ResidentAV.shared).scan([file])!

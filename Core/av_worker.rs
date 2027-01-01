@@ -1,3 +1,9 @@
+#[cfg(klar_archive_test)]
+#[path = "../Endpoint/verdict.rs"]
+mod verdict;
+#[cfg(klar_archive_test)]
+#[path = "../Endpoint/host.rs"]
+mod host;
 mod av;
 mod av_wire;
 mod guard;
@@ -234,6 +240,8 @@ impl Engine {
             return Ok(4);
         }
         let status = unsafe { av::verdict(status, virus) };
+        #[cfg(klar_archive_test)]
+        include!("../Endpoint/probe.rs");
         if status == 1 {
             let alert = unsafe { CStr::from_ptr(virus) }.to_bytes();
             println!("F {} {}", hex(name.as_bytes()), hex(alert));
@@ -305,7 +313,10 @@ fn main() -> io::Result<()> {
     } else {
         CString::new(format!("{base}/lib/libclamav.12.dylib"))?
     };
+    #[cfg(not(klar_archive_test))]
     let db = PathBuf::from(format!("{base}/var/lib/clamav"));
+    #[cfg(klar_archive_test)]
+    let db = PathBuf::from("testdb");
     let generation = db_stamp(&db)?;
     let timing = std::env::var_os("KLAR_AV_TIMING").is_some();
     let started = std::time::Instant::now();
@@ -348,6 +359,9 @@ fn main() -> io::Result<()> {
             load = started.elapsed();
             if timing { eprintln!("load={:.3}s signatures={count} cpu={:.3}s qos={previous:x} raised={raised}",load.as_secs_f64(),clock().wrapping_sub(cpu_start) as f64/1e6); }
             obsolete = db_stamp(&db).map_or(true, |snapshot| snapshot != generation);
+            if !obsolete && std::env::var_os("KLAR_READY_SIGNAL").is_some() {
+                eprintln!("KLAR_AV_COMPILING");
+            }
             !obsolete
         });
         if timing && !engine.is_null() {
@@ -366,6 +380,10 @@ fn main() -> io::Result<()> {
             table: Mutex::new(vec![0; av::SLOTS * 33]),
         }
     };
+    #[cfg(klar_archive_test)]
+    let engine = Box::leak(Box::new(engine));
+    #[cfg(klar_archive_test)]
+    host::attach(engine,db.clone(),generation.clone())?;
     // Out-of-band signal. Never mix diagnostics with scan verdicts.
     if std::env::var_os("KLAR_READY_SIGNAL").is_some() {
         if generation != db_stamp(&db)? { return reload_request(); }

@@ -4,6 +4,8 @@ Komponenten følger ikke med i Klar.app. Kjør `./Endpoint/check.command` på Ma
 
 Ved AUTH_EXEC sjekkes programmet og eventuelt skriptet mot bekreftede funn fra de siste 15 minuttene. For ukjente filer kaller adapteren en skanner på en åpnet filbeskrivelse. Rust sjekker enhet, inode, størrelse og endringstid mot hendelsen før kontrollen og mot filen og stien etterpå. Status 1 betyr et bekreftet funn og fører til avslag dersom svaret kommer i tide. Status 0 fjerner et tidligere funn.
 
+Skript og tilhørende program kontrolleres parallelt. Hver av dem opptar én av åtte plasser. Rust samordner svarene og fristen slik at et bekreftet funn kan gi umiddelbart avslag. Begge filer må være kontrollert uten funn før hendelsen regnes som ferdig kontrollert. Et ufullstendig svar fra den ene filen kan dermed ikke overskrive et funn i den andre.
+
 Adapteren venter maksimalt 750 ms og reserverer 100 ms av systemfristen til svar. Den begrenser antall samtidige kontroller til åtte. Ved tidspress, overbelastning eller ufullstendig kontroll uten bekreftet funn tillates kjøring. Telleren `klar_incomplete_events` øker. Et sent funn kan stoppe senere forsøk. Det kan ikke omgjøre en tidligere tillatelse. Kode som lastes inn i en eksisterende prosess dekkes ikke.
 
 En separat signert vert med rettighet fra Apple må levere skannerfunksjonen til `klar_endpoint_start`. Bruk en isolert skanner med autentisert kommunikasjon. Ikke kjør Klar.app eller en brukerskrivbar Homebrew-installasjon som systemtjeneste. Verten må følge med på svarfeil, håndtere bytte av signaturgenerasjon og vente på `klar_endpoint_drain` og avsluttede tilbakeringinger før `es_delete_client`. Produksjonsvert, signering og ende-til-ende-test med faktiske systemhendelser gjenstår.

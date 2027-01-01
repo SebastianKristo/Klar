@@ -18,6 +18,15 @@ pub unsafe extern "C" fn klar_av_open(api: &Api, db: *const c_char) -> Ptr {
     open_with_progress(api, db, |_| true)
 }
 
+// Both platforms report the transition to compilation. This callback
+// cannot turn a failed load into a successful one or mark the engine ready.
+#[no_mangle]
+pub unsafe extern "C" fn klar_av_open_observed(
+    api: &Api, db: *const c_char, loaded: extern "C" fn(u32),
+) -> Ptr {
+    open_with_progress(api, db, |count| { loaded(count); true })
+}
+
 // Signal the end of signature loading separately from compilation. A loaded
 // database alone never means the engine is ready to scan.
 pub unsafe fn open_with_progress(

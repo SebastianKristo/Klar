@@ -15,7 +15,13 @@ namespace KlarWin;
 // Runs only in an isolated child with private stdin/stdout. Rust owns the
 // libclamav ABI. A database change ends the worker and drops its entire cache.
 internal sealed class VirusEngine {
-    [DllImport("klar_core")] static extern IntPtr klar_av_open(IntPtr[] api,[MarshalAs(UnmanagedType.LPUTF8Str)]string db);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate void Loaded(uint count);
+    [DllImport("klar_core")] static extern IntPtr klar_av_open_observed(IntPtr[] api,[MarshalAs(UnmanagedType.LPUTF8Str)]string db,Loaded loaded);
+    static void Compiling(uint count){
+        // Never let an exception unwind through a Rust/C boundary.
+        try{Console.Error.WriteLine("KLAR_AV_COMPILING");}catch(Exception){}
+    }
     [DllImport("klar_core")] static extern int klar_av_file(IntPtr[] api,IntPtr engine,[MarshalAs(UnmanagedType.LPUTF8Str)]string file,out IntPtr virus);
     [DllImport("klar_core")] static extern int klar_av_cache(IntPtr table,byte[] key,int status);
     readonly IntPtr[] api;
@@ -55,7 +61,7 @@ internal sealed class VirusEngine {
             string[] names=["cl_init","cl_engine_new","cl_load","cl_engine_compile","cl_retver","cl_engine_set_num","cl_engine_free","cl_scanfile"];
             api=names.Select(n=>NativeLibrary.GetExport(lib,n)).ToArray();
         } finally { generation=digest.GetAwaiter().GetResult(); }
-        engine=klar_av_open(api,db);
+        engine=klar_av_open_observed(api,db,Compiling);
         if(engine==IntPtr.Zero||Stamp()!=generation)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
     }
     sealed class CopyState {internal bool Clean;}
@@ -102,6 +108,10 @@ internal sealed class VirusEngine {
     internal string Run(string root)=>Run([root],false);
     internal string Run(string[] paths,bool filesOnly){
         if(Stamp()!=generation)return "RELOAD";
+        // Startup liveness check has no files or results that can race an
+        // update. All real batches still validate before AND after scanning.
+        if(filesOnly && paths.Length==0)
+            return "ClamAV • 0 skannet • 0 gjenbrukt • 0 funn\n0 hoppet over\n";
         var threats=new List<string>();
         var stack=new Stack<DirectoryInfo>();
         if(!filesOnly)foreach(var root in paths)stack.Push(new DirectoryInfo(root));
@@ -164,8 +174,10 @@ internal sealed class VirusEngine {
 
 internal sealed class Antivirus {
     static readonly Antivirus foreground=new(), background=new();
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<Process,bool> engines=new();
-    internal static string LoadStatus=>engines.Values.Contains(true)?"ClamAV • Motor lastet":
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Process,Phase> engines=new();
+    enum Phase { Loading, Compiling, Ready }
+    internal static string LoadStatus=>engines.Values.Contains(Phase.Ready)?"ClamAV • Motor lastet":
+        engines.Values.Contains(Phase.Compiling)?"ClamAV • Kompilerer signaturer …":
         engines.IsEmpty?"ClamAV • Motor ikke lastet":"ClamAV • Laster virusdatabase …";
     Process? worker;
     readonly SemaphoreSlim gate=new(1);
@@ -200,7 +212,7 @@ internal sealed class Antivirus {
             var age=(ulong)Math.Max(0,Environment.TickCount64-inactiveSince)/1000;
             uint seconds=Native.klar_av_retention(age,pressure,Monitoring?1u:0u,
                 ReferenceEquals(this,background)?1u:0u,(uint)engines.Count,
-                engines.TryGetValue(worker,out var ready)&&ready?1u:0u);
+                engines.TryGetValue(worker,out var ready)&&ready==Phase.Ready?1u:0u);
             if(seconds==0)Stop();
             else idle.Change(TimeSpan.FromSeconds(seconds),Timeout.InfiniteTimeSpan);
         }finally{gate.Release();}
@@ -237,10 +249,12 @@ internal sealed class Antivirus {
             var child=new Process{StartInfo=config,EnableRaisingEvents=true};
             child.Exited+=(sender,args)=>engines.TryRemove(child,out _);
             child.ErrorDataReceived+=(sender,args)=>{
-                if(args.Data=="KLAR_AV_READY")engines.TryUpdate(child,true,false);
+                if(args.Data=="KLAR_AV_COMPILING")engines.TryUpdate(child,Phase.Compiling,Phase.Loading);
+                if(args.Data=="KLAR_AV_READY" && !engines.TryUpdate(child,Phase.Ready,Phase.Compiling))
+                    engines.TryUpdate(child,Phase.Ready,Phase.Loading);
             };
             worker=child;
-            engines[child]=false;
+            engines[child]=Phase.Loading;
             try{
                 if(!child.Start())throw new IOException();
                 child.BeginErrorReadLine();

@@ -41,7 +41,7 @@ public partial class Main {
         EventLogWatcher? watcher=null;
         try{
             var query=new EventLogQuery(@"Microsoft-Windows-Windows Defender/Operational",PathType.LogName,
-                "*[System[(EventID=1116 or EventID=1117 or EventID=1118 or EventID=1119)]]");
+                "*[System[(EventID=1116 or EventID=1117 or EventID=1118 or EventID=1119 or EventID=1121 or EventID=1122 or EventID=1129)]]");
             watcher=new EventLogWatcher(query);
             watcher.EventRecordWritten+=(_,e)=>{
                 using var record=e.EventRecord;
@@ -53,9 +53,12 @@ public partial class Main {
                         1=>"Defender registrerte et funn. Se beskyttelsesloggen.",
                         2=>"Defender utførte et tiltak. Se beskyttelsesloggen.",
                         3=>"Et Defender-tiltak mislyktes. Sjekk Windows-sikkerhet.",
+                        4=>"En sikkerhetsregel i Defender blokkerte en handling.",
+                        5=>"Defender logget en regelhendelse uten blokkering.",
+                        6=>"En bruker overstyrte en advarsel fra Defender.",
                         _=>"Defender-loggen er utilgjengelig."
                     };
-                    if(kind==1||kind==3)tray.ShowBalloonTip(6000,"Klar",defenderEvent,Forms.ToolTipIcon.Warning);
+                    if(kind is 1 or 3 or 4 or 6)tray.ShowBalloonTip(6000,"Klar",defenderEvent,Forms.ToolTipIcon.Warning);
                 });
             };
             watcher.Enabled=true;

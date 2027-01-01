@@ -54,28 +54,35 @@ static void reply(es_client_t *client,const es_message_t *m,bool deny) {
 
 extern uint64_t klar_budget_ns(uint64_t,uint64_t,uint32_t,uint32_t);
 
-// Keep the message alive until both paths finish, even if the reply has
-// already gone out. Bound pending scans separately from retained messages.
-void klar_dispatch_inspection(uint64_t budget,int32_t (^scan)(void),
-                              void (^complete)(int32_t),void (^dispose)(void)) {
-    __block atomic_bool answered=false;
+extern int32_t klar_exec_result(uint32_t *,int32_t,bool);
+typedef int32_t (^inspection)(void);
+// Never let a slow interpreter delay an already confirmed script finding,
+// or vice versa. Hold the message until both scans and the timer are done.
+void klar_dispatch_pair(uint64_t budget,inspection target,inspection script,
+                        void (^complete)(int32_t),void (^dispose)(void)) {
+    __block uint32_t state=script ? 2 : 1;
+    dispatch_queue_t queue=dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
     dispatch_source_t timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,
         dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0));
     dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,(int64_t)budget),
                               DISPATCH_TIME_FOREVER,0);
     dispatch_source_set_event_handler(timer,^{
-        if(!atomic_exchange(&answered,true))complete(3);
+        if(klar_exec_result(&state,3,true)==3)complete(3);
     });
-    // Cancellation waits for any in-flight timeout handler. No retained
-    // message or scheduled wakeup remains after a fast scan has finished.
     dispatch_source_set_cancel_handler(timer,dispose);
     dispatch_resume(timer);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-        int32_t code=scan();
-        if(!atomic_exchange(&answered,true))complete(code);
+    void (^run)(inspection)=^(inspection scan){
+        int32_t result=klar_exec_result(&state,scan(),false);
+        if(result>=0)complete(result);
+    };
+    dispatch_group_t jobs=dispatch_group_create();
+    dispatch_group_async(jobs,queue,^{run(target);});
+    if(script)dispatch_group_async(jobs,queue,^{run(script);});
+    dispatch_group_notify(jobs,queue,^{
         dispatch_source_cancel(timer);
         dispatch_release(timer);
     });
+    dispatch_release(jobs);
 }
 
 // One ES client per host. The registered descriptor scanner must remain
@@ -94,8 +101,9 @@ es_new_client_result_t klar_endpoint_start(es_client_t **out,scan_fd scan) {
         if(known(target) || (script && known(script))){ reply(c,m,true); return; }
         uint64_t budget=klar_budget_ns(mach_absolute_time(),m->deadline,timebase.numer,timebase.denom);
         bool busy=!budget || atomic_load(&stopping) || atomic_load(&outstanding)>=128;
-        if(!busy && atomic_fetch_add(&pending,1)>=8){
-            atomic_fetch_sub(&pending,1);
+        unsigned slots=script ? 2 : 1;
+        if(!busy && atomic_fetch_add(&pending,slots)>8-slots){
+            atomic_fetch_sub(&pending,slots);
             busy=true;
         }
         if(busy){
@@ -105,18 +113,13 @@ es_new_client_result_t klar_endpoint_start(es_client_t **out,scan_fd scan) {
         }
         atomic_fetch_add(&outstanding,1);
         es_retain_message(m);
-        klar_dispatch_inspection(budget, ^{
-            int32_t code=inspect(script ? script : target,scan);
-            if(script && code!=1){
-                int32_t other=inspect(target,scan);
-                if(other!=0)code=other;
-            }
-            atomic_fetch_sub(&pending,1);
-            return code;
-        }, ^(int32_t code){
+        inspection second=NULL;
+        if(script)second=^{return inspect(script,scan);};
+        klar_dispatch_pair(budget,^{return inspect(target,scan);},second,^(int32_t code){
             if(code!=0 && code!=1)atomic_fetch_add(&incomplete,1);
             reply(c,m,code==1);
         }, ^{
+            atomic_fetch_sub(&pending,slots);
             es_release_message(m);
             atomic_fetch_sub(&outstanding,1);
         });

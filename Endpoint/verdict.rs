@@ -78,3 +78,72 @@ fn only_confirmed_unchanged_and_recent() {
         assert!(!klar_deny_exec(&file));
     }
 }
+
+// A script and its interpreter share one authorization deadline. The
+// transition that claims the response wins even when the timer races it.
+// Low two bits count pending results. Bit 2 records an incomplete scan.
+use std::sync::atomic::{AtomicU32, Ordering};
+const INCOMPLETE: u32 = 4;
+const ANSWERED: u32 = 8;
+
+fn resolve(state: &AtomicU32, code: i32, timeout: bool) -> i32 {
+    let mut old = state.load(Ordering::Acquire);
+    loop {
+        if old & ANSWERED != 0 || old & 3 == 0 {
+            return -1;
+        }
+        let mut next = old - 1;
+        if code != 0 {
+            next |= INCOMPLETE;
+        }
+        let decision = if timeout {
+            3
+        } else if code == 1 {
+            1
+        } else if next & 3 != 0 {
+            -1
+        } else if next & INCOMPLETE != 0 {
+            3
+        } else {
+            0
+        };
+        if decision >= 0 {
+            next = ANSWERED;
+        }
+        match state.compare_exchange_weak(old, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return decision,
+            Err(actual) => old = actual,
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn klar_exec_result(state: *mut u32, code: i32, timeout: bool) -> i32 {
+    if state.is_null() {
+        return -1;
+    }
+    resolve(AtomicU32::from_ptr(state), code, timeout)
+}
+
+#[test]
+fn both_files_required_for_clean_exec() {
+    for (a, b, expected) in [
+        (0, 0, 0),
+        (0, 3, 3),
+        (3, 0, 3),
+        (3, 1, 1),
+        (0, 1, 1),
+        (42, 0, 3),
+    ] {
+        let s = AtomicU32::new(2);
+        assert_eq!(resolve(&s, a, false), -1);
+        assert_eq!(resolve(&s, b, false), expected);
+        assert_eq!(resolve(&s, 3, true), -1);
+    }
+    let s = AtomicU32::new(2);
+    assert_eq!(resolve(&s, 1, false), 1);
+    assert_eq!(resolve(&s, 0, false), -1);
+    let s = AtomicU32::new(1);
+    assert_eq!(resolve(&s, 3, true), 3);
+    assert_eq!(resolve(&s, 1, false), -1);
+}

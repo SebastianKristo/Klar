@@ -458,6 +458,9 @@ pub extern "C" fn klar_defender_event(id: u32) -> u32 {
         1116 => 1, // detection
         1117 => 2, // action taken
         1118 | 1119 => 3, // action failed
+        1121 => 4, // Defender ASR block
+        1122 => 5, // audit only
+        1129 => 6, // user override in warn mode
         _ => 0,
     }
 }
@@ -484,6 +487,9 @@ fn defender_requires_active_mode() {
     assert_eq!(klar_defender_event(1116),1);
     assert_eq!(klar_defender_event(1117),2);
     assert_eq!(klar_defender_event(1119),3);
+    assert_eq!(klar_defender_event(1121),4);
+    assert_eq!(klar_defender_event(1122),5);
+    assert_eq!(klar_defender_event(1129),6);
     assert_eq!(klar_defender_event(0),0);
 }
 

@@ -10,22 +10,25 @@ final class ResidentAV: @unchecked Sendable {
     // Separate lock: UI reads must never queue behind a scan. Track the
     // process itself so that a loan between live and manual scans is free.
     private static let statusLock = NSLock()
-    private static var engines = [ObjectIdentifier:Bool]()
+    private enum Phase {case loading, compiling, ready}
+    private static var engines = [ObjectIdentifier:Phase]()
     static var loadStatus:String {
         statusLock.withLock {
-            if engines.values.contains(true) { return "Motor lastet" }
+            if engines.values.contains(.ready) { return "Motor lastet" }
+            if engines.values.contains(.compiling) { return "Kompilerer signaturer …" }
             return engines.isEmpty ? "Motor ikke lastet" : "Laster virusdatabase …"
         }
     }
     private static func observe(_ p:Process, _ reader:FileHandle) {
         let key=ObjectIdentifier(p)
-        statusLock.withLock { engines[key]=false }
+        statusLock.withLock { engines[key] = .loading }
         p.terminationHandler={ _ in
             statusLock.withLock { engines[key]=nil }
         }
         DispatchQueue.global(qos:.utility).async {
             var tail=Data()
             let marker=Data("KLAR_AV_READY\n".utf8)
+            let compiling=Data("KLAR_AV_COMPILING\n".utf8)
             var bytes=[UInt8](repeating:0,count:4096)
             while true {
                 let n=bytes.withUnsafeMutableBytes {Darwin.read(reader.fileDescriptor,$0.baseAddress,$0.count)}
@@ -33,9 +36,11 @@ final class ResidentAV: @unchecked Sendable {
                 guard n>0 else {break}
                 tail.append(contentsOf:bytes.prefix(n))
                 if tail.range(of:marker) != nil {
-                    statusLock.withLock { if engines[key] != nil {engines[key]=true} }
+                    statusLock.withLock { if engines[key] != nil {engines[key] = .ready} }
+                } else if tail.range(of:compiling) != nil {
+                    statusLock.withLock { if engines[key] == .loading {engines[key] = .compiling} }
                 }
-                tail=tail.suffix(marker.count-1)
+                tail=tail.suffix(max(marker.count,compiling.count)-1)
             }
         }
     }
@@ -132,7 +137,7 @@ final class ResidentAV: @unchecked Sendable {
             guard let worker=self.worker else {return}
             let delay=Self.statusLock.withLock {
                 klar_av_retention(age,pressure,enabled ? 1:0,self === Self.live ? 1:0,
-                    UInt32(Self.engines.count),Self.engines[ObjectIdentifier(worker)]==true ? 1:0)
+                    UInt32(Self.engines.count),Self.engines[ObjectIdentifier(worker)] == .ready ? 1:0)
             }
             if delay==0 {self.stop()} else {self.scheduleStop(since:since,after:delay)}
         }
