@@ -14,6 +14,7 @@ if(Native.klar_live_incomplete(3,1,0,1,1)!=2 || Native.klar_live_incomplete(48,1
 if(Native.klar_av_idle_seconds(900,0,1)!=60 || Native.klar_av_idle_seconds(300,2,1)!=0)
     throw new Exception("worker lifetime ABI");
 if(Native.GuardFlags("directory",false,true)!=32 || Native.klar_guard_deadline(0,9900,350)!=10000)throw new Exception("directory ABI");
+if(Native.klar_guard_wait(0,0,0,0)!=0 || Native.klar_guard_wait(0,0,1,45)!=45)throw new Exception("guard wake ABI");
 if(Native.klar_guard_poll(48,0)!=10 || Native.klar_guard_poll(0,42)!=30000)throw new Exception("guard backoff");
 if(!Native.Due([10,7,3,7,8],7).SequenceEqual(new uint[]{2,1,3}))throw new Exception("queue ABI");
 if(Native.GuardFlags("report",true)!=16 || Native.GuardFlags(@"C:\$Recycle.Bin\a.exe",true)!=0 ||

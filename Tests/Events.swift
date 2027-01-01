@@ -1,6 +1,18 @@
 import Foundation
 @main struct EventsTest {
     static func main() throws {
+        let parked=GuardInbox()
+        precondition(parked.waitMillis(0,0)==0)
+        // File arrives after the empty check, before the consumer awaits.
+        parked.push("wake")
+        let done=DispatchSemaphore(value:0)
+        Task.detached {
+            var wakes=parked.wakeups.makeAsyncIterator()
+            guard await wakes.next() != nil else { return }
+            precondition(parked.waitMillis(0,0)>0)
+            done.signal()
+        }
+        precondition(done.wait(timeout:.now()+3) == .success)
         let urgent=GuardInbox(delay:{$0=="script" ? 0.35:2})
         urgent.push("doc",now:0)
         urgent.push("script",now:1)

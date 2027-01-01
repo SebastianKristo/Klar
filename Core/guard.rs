@@ -413,6 +413,14 @@ pub extern "C" fn klar_av_retention(
         let budget = if pressure >= 2 { 300 } else { 900 };
         return u64::saturating_sub(budget, age).min(60) as u32;
     }
+    // A ready manual spare is cheap to discard once the live worker
+    // exists. Neither host calls this function during an active request.
+    if workers > 1 && live == 0 {
+        return 60u64.saturating_sub(age) as u32;
+    }
+    if pressure >= 2 {
+        return 60u64.saturating_sub(age) as u32;
+    }
     let retain = monitoring == 1 && (live == 1 || workers == 1);
     klar_av_idle_seconds(age, pressure, retain as u32)
 }
@@ -428,6 +436,10 @@ pub extern "C" fn klar_av_windows_pressure(load: u32) -> u32 {
 
 #[test]
 fn only_one_warm_engine_and_bounded_preload() {
+    assert_eq!(klar_av_retention(60,0,1,0,2,1),0);
+    assert_eq!(klar_av_retention(60,0,1,1,2,1),60);
+    assert_eq!(klar_av_retention(60,2,1,1,1,1),0);
+    assert_ne!(klar_av_retention(60,2,1,1,1,0),0);
     assert_eq!(klar_av_retention(900,0,1,0,1,1),60);
     assert_eq!(klar_av_retention(900,0,1,0,2,1),0);
     assert_eq!(klar_av_retention(900,0,1,1,2,1),60);
@@ -473,4 +485,24 @@ fn defender_requires_active_mode() {
     assert_eq!(klar_defender_event(1117),2);
     assert_eq!(klar_defender_event(1119),3);
     assert_eq!(klar_defender_event(0),0);
+}
+
+// A zero wait means park until the filesystem or a volume refresh signals.
+// While the queue has entries keep the previous responsiveness ceiling,
+// shortening the pause if a pending item is about to become due.
+#[no_mangle]
+pub extern "C" fn klar_guard_wait(batch: u32, failures: u32, pending: u32, due_ms: u64) -> u32 {
+    if failures != 0 { return klar_guard_poll(batch, failures); }
+    if pending == 0 { return 0; }
+    if due_ms == 0 { return 10; }
+    due_ms.min(klar_guard_poll(batch, 0) as u64) as u32
+}
+
+#[test]
+fn sleep_until_event_without_delaying_retries() {
+    assert_eq!(klar_guard_wait(48, 0, 0, 0), 0);
+    assert_eq!(klar_guard_wait(0, 1, 0, 0), 1000);
+    assert_eq!(klar_guard_wait(0, 0, 1, 30), 30);
+    assert_eq!(klar_guard_wait(0, 0, 10, u64::MAX), 350);
+    assert_eq!(klar_guard_wait(48, 0, 48, 0), 10);
 }

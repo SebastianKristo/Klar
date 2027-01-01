@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import resource
 import sys
 from statistics import median, quantiles
 import tempfile
@@ -21,6 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for iteration in range(rounds):
             print(exe, flush=True)
             (folder / '123.txt').write_text('Ordinary harmless file for testing 123')
+            before = resource.getrusage(resource.RUSAGE_CHILDREN)
             start = monotonic()
             with subprocess.Popen([exe, str(brew), "--foreground"], text=True, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE) as worker:
@@ -38,6 +40,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     start = monotonic()
                 worker.stdin.close()
                 assert worker.wait(timeout=30) == 0
+            after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+            # Darwin reports bytes, and ru_maxrss is the maximum across all children.
+            print(f"worker CPU={cpu:.3f}s peak RSS across runs={after.ru_maxrss / 2**20:.1f} MiB")
 
         for label,values in samples.items():
             p95=f"{quantiles(values,n=100,method='inclusive')[94]:.3f}s" if rounds>=20 else "n/a"

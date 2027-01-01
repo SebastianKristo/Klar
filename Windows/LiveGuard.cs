@@ -96,6 +96,11 @@ public partial class Main {
         var pending=new Dictionary<string,(long due,uint flags,ulong first)>(StringComparer.OrdinalIgnoreCase);
         string downloads=Downloads().TrimEnd('\\')+"\\";
         int lost=0;
+        // Capacity one coalesces bursts. Watcher callbacks can outlive Dispose.
+        var wake=new SemaphoreSlim(0,1);
+        void Signal(){
+            lock(pending){if(wake.CurrentCount==0)wake.Release();}
+        }
         void Queue(object sender,FileSystemEventArgs e)=>Add(e.FullPath,e.ChangeType is WatcherChangeTypes.Created or WatcherChangeTypes.Renamed);
         void Add(string path,bool arrival){
             var flags=Native.GuardFlags(path,all||path.StartsWith(downloads,StringComparison.OrdinalIgnoreCase));
@@ -105,6 +110,7 @@ public partial class Main {
                 var now=(ulong)Environment.TickCount64;
                 bool existing=pending.TryGetValue(path,out var old);
                 if(pending.Count>=4096&&!existing){Interlocked.Exchange(ref lost,1);return;}
+                if(pending.Count==0)Signal();
                 ulong first=existing?old.first:now;
                 pending[path]=((long)Native.klar_guard_deadline(first,now,Native.klar_guard_delay(flags)),flags,first);
             }
@@ -114,7 +120,7 @@ public partial class Main {
             long refresh=0;
             uint failures=0;
             int missing=0;
-            int pause=350;
+            uint previousBatch=0;
             void Refresh(){
                 var roots=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 missing=0;
@@ -140,7 +146,7 @@ public partial class Main {
                         w=new FileSystemWatcher(root){IncludeSubdirectories=true,InternalBufferSize=65536,
                             NotifyFilter=NotifyFilters.DirectoryName|NotifyFilters.FileName|NotifyFilters.LastWrite|NotifyFilters.Size};
                         w.Created+=Queue;w.Changed+=Queue;w.Renamed+=Queue;
-                        w.Error+=(sender,_)=>{Interlocked.Exchange(ref lost,1);broken.Enqueue((FileSystemWatcher)sender!);};
+                        w.Error+=(sender,_)=>{Interlocked.Exchange(ref lost,1);broken.Enqueue((FileSystemWatcher)sender!);Signal();};
                         w.EnableRaisingEvents=true;
                         watchers.Add(root,w);
                     }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or ArgumentException){
@@ -177,6 +183,16 @@ public partial class Main {
                 if(lost!=0&&!alerted){tray.ShowBalloonTip(5000,"Klar",guardStatus,Forms.ToolTipIcon.Warning);alerted=true;}
                 if(incomplete && lost==0)guardStatus="Ufullstendig filkontroll. Kjør manuelt søk.";
                 if(failures!=0)guardStatus+=" • Mangler disktilgang. Prøver på nytt.";
+                int pause;
+                lock(pending){
+                    long now=Environment.TickCount64;
+                    var due=pending.Count==0?0:Math.Max(0,pending.Values.Min(p=>p.due)-now);
+                    pause=(int)Native.klar_guard_wait(previousBatch,0,(uint)pending.Count,(ulong)due);
+                }
+                if(pause==0){
+                    await wake.WaitAsync((int)Math.Clamp(refresh-Environment.TickCount64,1,3000),token);
+                    continue;
+                }
                 await Task.Delay(pause,token);
                 int taken=0;
                 var files=await Task.Run(()=>{
@@ -206,7 +222,7 @@ public partial class Main {
                     }).ToArray();
                 },token);
                 token.ThrowIfCancellationRequested();
-                pause=(int)Native.klar_guard_poll((uint)taken,0);
+                previousBatch=(uint)taken;
                 if(files.Length==0)continue;
                 var suspect=files.FirstOrDefault(x=>(x.flags&8)!=0).path;
                 if(suspect!=null)tray.ShowBalloonTip(5000,"Klar • Sjekk filnavn",suspect,Forms.ToolTipIcon.Warning);

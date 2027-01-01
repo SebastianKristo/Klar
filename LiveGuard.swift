@@ -12,6 +12,9 @@ import AppKit
         let inbox=guardStream.inbox
         let external=UserDefaults.standard.bool(forKey:"watchExternal")
         var volumes=[String:LiveGuard]()
+        var wakes=inbox.wakeups.makeAsyncIterator()
+        var refresh:Task<Void,Never>?
+        defer {refresh?.cancel()}
         var nextCheck=0.0, failed=0
         var total=0,missed=0
         var failures:UInt32=0
@@ -22,6 +25,11 @@ import AppKit
             let now=ProcessInfo.processInfo.systemUptime
             if external && now>=nextCheck {
                 nextCheck=now+3
+                refresh?.cancel()
+                refresh=Task {
+                    do {try await Task.sleep(for:.seconds(3))} catch {return}
+                    inbox.wake()
+                }
                 let disks=await Task.detached(priority:.utility){ () -> Set<String>? in
                     guard let urls=FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys:[.volumeIsLocalKey],options:.skipHiddenVolumes) else{return nil}
                     return Set(urls.filter { $0.path.hasPrefix("/Volumes/") && (try? $0.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal)==true }.map(\.path))
@@ -91,7 +99,12 @@ import AppKit
             let detail=warning.isEmpty ? "\(label) • \(total) kontrollert • \(missed) ufullstendige" : warning
             let next=coverage+" • "+(failures>0 ? "ClamAV utilgjengelig. Prøver på nytt.":detail)
             if watchStatus != next {watchStatus=next}
-            do {try await Task.sleep(for:.milliseconds(Int(klar_guard_poll(UInt32(batch.count),failures))))}catch{return}
+            let wait=inbox.waitMillis(batch.count,failures)
+            if wait==0 {
+                guard await wakes.next() != nil else {return}
+            } else {
+                do {try await Task.sleep(for:.milliseconds(Int(wait)))}catch{return}
+            }
         }
     }
 }

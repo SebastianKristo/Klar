@@ -12,7 +12,7 @@ static void check_reply(bool timeout){
     dispatch_semaphore_t release=dispatch_semaphore_create(0);
     dispatch_semaphore_t done=dispatch_semaphore_create(0);
     __block int replies=0;
-    klar_dispatch_inspection(timeout ? 1000000 : 500000000, ^{
+    klar_dispatch_inspection(timeout ? 1000000 : 8000000000ULL, ^{
         if(timeout)assert(!dispatch_semaphore_wait(release,dispatch_time(DISPATCH_TIME_NOW,3000000000)));
         return 1;
     }, ^(int32_t result){

@@ -59,15 +59,22 @@ extern uint64_t klar_budget_ns(uint64_t,uint64_t,uint32_t,uint32_t);
 void klar_dispatch_inspection(uint64_t budget,int32_t (^scan)(void),
                               void (^complete)(int32_t),void (^dispose)(void)) {
     __block atomic_bool answered=false;
-    __block atomic_int owners=2;
-    void (^finish)(int32_t)=^(int32_t code){
-        if(!atomic_exchange(&answered,true))complete(code);
-        if(atomic_fetch_sub(&owners,1)==1)dispose();
-    };
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)budget),
-                   dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{finish(3);});
+    dispatch_source_t timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,
+        dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0));
+    dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,(int64_t)budget),
+                              DISPATCH_TIME_FOREVER,0);
+    dispatch_source_set_event_handler(timer,^{
+        if(!atomic_exchange(&answered,true))complete(3);
+    });
+    // Cancellation waits for any in-flight timeout handler. No retained
+    // message or scheduled wakeup remains after a fast scan has finished.
+    dispatch_source_set_cancel_handler(timer,dispose);
+    dispatch_resume(timer);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-        finish(scan());
+        int32_t code=scan();
+        if(!atomic_exchange(&answered,true))complete(code);
+        dispatch_source_cancel(timer);
+        dispatch_release(timer);
     });
 }
 

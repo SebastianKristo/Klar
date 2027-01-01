@@ -8,6 +8,17 @@ final class GuardInbox: @unchecked Sendable {
     init(allEvents:Bool=false,delay:@escaping @Sendable (String)->Double={_ in 2}){
         self.allEvents=allEvents;self.delay=delay
     }
+    // A single buffered signal closes the gap between checking the queue
+    // and parking the consumer. File names stay in the bounded dictionary.
+    private let signal=AsyncStream<Void>.makeStream(bufferingPolicy:.bufferingNewest(1))
+    var wakeups:AsyncStream<Void> { signal.stream }
+    func wake(){signal.continuation.yield(())}
+    func waitMillis(_ count:Int,_ failures:UInt32)->UInt32 {
+        lock.lock();defer{lock.unlock()}
+        let now=ProcessInfo.processInfo.systemUptime
+        let due=UInt64(ceil(max(0,(pending.values.min() ?? now)-now)*1000))
+        return klar_guard_wait(UInt32(count),failures,UInt32(pending.count),due)
+    }
     private let lock=NSLock()
     func drain()->([String],Bool){
         lock.lock();defer{lock.unlock()}
@@ -22,12 +33,13 @@ final class GuardInbox: @unchecked Sendable {
     func push(_ path:String, now:TimeInterval=ProcessInfo.processInfo.systemUptime) {
         lock.lock();defer{lock.unlock()}
         if pending.count>=4096 && pending[path]==nil {lost=true;return}
+        if pending.isEmpty {wake()}
         let ms=UInt64(now*1000)
         let start=first[path] ?? ms
         first[path]=start
         pending[path]=Double(klar_guard_deadline(start,ms,UInt32((delay(path)*1000).rounded())))/1000
     }
-    func overflow(){lock.lock();lost=true;lock.unlock()}
+    func overflow(){lock.lock();lost=true;lock.unlock();wake()}
     func take(now:TimeInterval=ProcessInfo.processInfo.systemUptime)->([String],Bool) {
         lock.lock();defer{lock.unlock()}
         guard !pending.isEmpty else{return ([],lost)}

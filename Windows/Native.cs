@@ -46,6 +46,7 @@ internal static class Native {
     [DllImport(Core)] internal static extern uint klar_data_copy(byte[] path,nuint length);
     [DllImport(Core)] internal static extern uint klar_av_parallelism(uint cores,uint files);
     [DllImport(Core)] internal static extern uint klar_guard_delay(uint flags);
+    [DllImport(Core)] internal static extern uint klar_guard_wait(uint batch,uint failures,uint pending,ulong due);
     [DllImport(Core)] internal static extern uint klar_guard_poll(uint batch,uint failures);
     [DllImport(Core)] internal static extern ulong klar_guard_deadline(ulong first,ulong now,uint delay);
     [DllImport(Core)] static extern uint klar_guard_entry(byte[] path,nuint length,uint regular,uint directory);
