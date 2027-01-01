@@ -13,6 +13,7 @@ internal static class Native {
         return klar_defender_state(raw,(nuint)raw.Length);
     }
     [DllImport(Core)] internal static extern ulong klar_live_incomplete(ulong expected,ulong scanned,ulong reused,ulong errors,ulong links);
+    [DllImport(Core)] internal static extern uint klar_av_limit_workers(uint requested,uint pressure);
     [DllImport(Core)] internal static extern uint klar_av_retention(ulong age,uint pressure,uint monitoring,uint live,uint workers,uint ready);
     [DllImport(Core)] internal static extern uint klar_av_windows_pressure(uint load);
     [DllImport(Core)] internal static extern uint klar_av_idle_seconds(ulong age,uint pressure,uint enabled);

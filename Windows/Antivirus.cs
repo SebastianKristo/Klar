@@ -113,7 +113,8 @@ internal sealed class VirusEngine {
             ulong largest=0;
             uint[]? order=filesOnly || batch.Count<2 ? null : Native.ScanOrder(batch.Select(Native.ScanCost).ToArray(),out largest);
             int next=-1;
-            Parallel.For(0,(int)Native.klar_batch_workers((uint)Environment.ProcessorCount,(uint)batch.Count,largest),worker=>{
+            uint requested=Native.klar_batch_workers((uint)Environment.ProcessorCount,(uint)batch.Count,largest);
+            Parallel.For(0,(int)Native.klar_av_limit_workers(requested,Antivirus.Pressure()),worker=>{
                 using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer=new byte[65536];
                 int i;
@@ -175,6 +176,11 @@ internal sealed class Antivirus {
     [StructLayout(LayoutKind.Sequential,Size=64)]
     struct PhysicalMemory { public uint Size,Load; }
     [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref PhysicalMemory memory);
+    internal static uint Pressure(){
+        if(!OperatingSystem.IsWindows())return 1; // Portable test host.
+        var memory=new PhysicalMemory{Size=(uint)Marshal.SizeOf<PhysicalMemory>()};
+        return Native.klar_av_windows_pressure(GlobalMemoryStatusEx(ref memory)?memory.Load:uint.MaxValue);
+    }
     void CheckIdle(){
         // A simultaneous Prepare may hold the gate briefly without
         // scheduling a new timer. A real scan always re-arms on exit.
@@ -186,8 +192,7 @@ internal sealed class Antivirus {
             if(worker==null)return;
             // Sample system load at the decision point. GC snapshots can
             // be stale for an idle application with no recent collections.
-            var memory=new PhysicalMemory{Size=(uint)Marshal.SizeOf<PhysicalMemory>()};
-            uint pressure=Native.klar_av_windows_pressure(GlobalMemoryStatusEx(ref memory)?memory.Load:uint.MaxValue);
+            uint pressure=Pressure();
             var age=(ulong)Math.Max(0,Environment.TickCount64-inactiveSince)/1000;
             uint seconds=Native.klar_av_retention(age,pressure,Monitoring?1u:0u,
                 ReferenceEquals(this,background)?1u:0u,(uint)engines.Count,

@@ -506,3 +506,36 @@ fn sleep_until_event_without_delaying_retries() {
     assert_eq!(klar_guard_wait(0, 0, 10, u64::MAX), 350);
     assert_eq!(klar_guard_wait(48, 0, 48, 0), 10);
 }
+
+// Never change file selection, parser limits or the database. The caller
+// schedules all work on fewer threads when the OS is short of memory.
+#[no_mangle]
+pub extern "C" fn klar_av_limit_workers(requested:u32, pressure:u32) -> u32 {
+    requested.min(match pressure { 0=>8, 2=>1, _=>2 })
+}
+
+#[cfg(target_os="macos")]
+#[no_mangle]
+pub extern "C" fn klar_av_mac_pressure()->u32 {
+    use std::ffi::{c_char,c_void};
+    extern "C" {
+        fn sysctlbyname(key:*const c_char,out:*mut c_void,size:*mut usize,
+                        input:*mut c_void,len:usize)->i32;
+    }
+    let mut value=0i32;
+    let mut size=std::mem::size_of_val(&value);
+    let rc=unsafe {sysctlbyname(b"kern.memorystatus_vm_pressure_level\0".as_ptr().cast(),
+        (&mut value as *mut i32).cast(), &mut size, std::ptr::null_mut(),0)};
+    match (rc,size,value) { (0,4,1)=>0, (0,4,4)=>2, _=>1 }
+}
+
+#[test]
+fn pressure_limits_concurrency_not_coverage(){
+    for n in 1..=8 {
+        assert_eq!(klar_av_limit_workers(n,0),n);
+        assert_eq!(klar_av_limit_workers(n,1),n.min(2));
+        assert_eq!(klar_av_limit_workers(n,2),1);
+        assert!(klar_av_limit_workers(n,99)>0);
+    }
+    assert_eq!(klar_av_limit_workers(0,2),0);
+}

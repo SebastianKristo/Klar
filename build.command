@@ -26,7 +26,7 @@ codesign --force "${sign[@]}" $app/MacOS/KlarFan
 export KLAR_FAN_HASH=$(/usr/bin/openssl dgst -sha256 -r $app/MacOS/KlarFan | /usr/bin/cut -d ' ' -f 1)
 test "${#KLAR_FAN_HASH}" = 64
 ./Core/build.command
-swiftc -O -import-objc-header Core/scan.h .checks/libklar.a -j 4 -target arm64-apple-macosx14.0 -module-cache-path /private/tmp/klarSwiftCache -parse-as-library *.swift -o $app/MacOS/Klar
+swiftc -O -import-objc-header Core/scan.h .checks/libklar.a -j "${KLAR_BUILD_JOBS:-4}" -target arm64-apple-macosx14.0 -module-cache-path /private/tmp/klarSwiftCache -parse-as-library *.swift -o $app/MacOS/Klar
 if [[ -f Klar.icns ]]; then cp Klar.icns $app/Resources/; fi
 mkdir -p $app/Library/LaunchAgents
 cp Core/no.local.klar.daily.plist $app/Library/LaunchAgents/

@@ -104,6 +104,10 @@ final class ResidentAV: @unchecked Sendable {
     // The child loads signatures before its first stdin read. Do not enqueue
     // a dummy scan or hold the request lock during database compilation.
     func prepare() {
+        // Manual Smart Care is on demand under memory pressure. Live
+        // protection and explicit requests never use this speculative gate.
+        if self === Self.shared && !UserDefaults.standard.bool(forKey:"watch")
+            && klar_av_mac_pressure() != 0 {return}
         guard lock.try() else {return}
         defer {lock.unlock()}
         guard worker?.isRunning != true else {return}
@@ -121,12 +125,9 @@ final class ResidentAV: @unchecked Sendable {
             guard let self else{return}
             self.lock.lock();defer{self.lock.unlock()}
             guard id==self.generation, self.worker?.isRunning==true else {return}
-            var level:Int32=0
-            var size=MemoryLayout<Int32>.size
-            let valid=sysctlbyname("kern.memorystatus_vm_pressure_level",&level,&size,nil,0)==0
-            let pressure:UInt32 = valid && level==1 ? 0 : valid && level==4 ? 2 : 1
+            let pressure=klar_av_mac_pressure()
             let prefs=UserDefaults.standard
-            let enabled=prefs.bool(forKey:"checkFiles") || prefs.bool(forKey:"watch")
+            let enabled=prefs.bool(forKey:"watch")
             let age=UInt64(max(0,ProcessInfo.processInfo.systemUptime-since))
             guard let worker=self.worker else {return}
             let delay=Self.statusLock.withLock {

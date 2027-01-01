@@ -97,7 +97,8 @@ impl Engine {
         let groups = group_paths(paths);
         let cursor = AtomicUsize::new(0);
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
-        let threads = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(4) as usize;
+        let requested = guard::klar_av_parallelism(cores as u32, groups.len() as u32).min(4);
+        let threads = guard::klar_av_limit_workers(requested, guard::klar_av_mac_pressure()) as usize;
         let retry = Mutex::new(Vec::new());
         let mut result = std::thread::scope(|scope| {
             let jobs: Vec<_> = (0..threads)

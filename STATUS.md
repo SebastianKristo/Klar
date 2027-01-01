@@ -1,8 +1,12 @@
-# Klar 4.12.0 for Mac og Windows (testutgave)
+# Klar 4.13.0 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.13.0
+
+Klar reduserer antall samtidige filkontroller ved minnepress og frigjør en ekstra, inaktiv motor etter ett minutt. Filvakten venter på hendelser ved tom kø. Når bare Smart pleie er valgt, kan Mac-utgaven vente med å laste motoren til første skanning. En aktiv filvakt kan fortsatt forberede motoren. Windows-utgaven viser også hendelser fra Defender. Klar har ingen egen systemdekkende blokkering før kjøring.
 
 ## Nytt i 4.12.0
 
