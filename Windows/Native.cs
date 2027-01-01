@@ -6,6 +6,12 @@ using System.Collections.Generic;
 
 namespace KlarWin;
 internal static class Native {
+    [DllImport(Core)] internal static extern uint klar_defender_event(uint id);
+    [DllImport(Core)] static extern uint klar_defender_state(byte[] bits,nuint length);
+    internal static uint DefenderState(string fields){
+        var raw=System.Text.Encoding.ASCII.GetBytes(fields);
+        return klar_defender_state(raw,(nuint)raw.Length);
+    }
     [DllImport(Core)] internal static extern ulong klar_live_incomplete(ulong expected,ulong scanned,ulong reused,ulong errors,ulong links);
     [DllImport(Core)] internal static extern uint klar_av_retention(ulong age,uint pressure,uint monitoring,uint live,uint workers,uint ready);
     [DllImport(Core)] internal static extern uint klar_av_windows_pressure(uint load);

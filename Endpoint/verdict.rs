@@ -1,3 +1,15 @@
+#[path = "inspect.rs"]
+pub mod inspect;
+// Mach timebase ticks to nanoseconds. Leave 100 ms for the ES reply.
+#[no_mangle]
+pub extern "C" fn klar_budget_ns(now: u64, deadline: u64, numer: u32, denom: u32) -> u64 {
+    if denom == 0 {
+        return 0;
+    }
+    let ns = u128::from(deadline.saturating_sub(now)) * u128::from(numer) / u128::from(denom);
+    ns.saturating_sub(100_000_000).min(750_000_000) as u64
+}
+
 // The host must supply identities from the verified scanner descriptor, never
 // reopen a path after the verdict. Entries expire and do not survive exit.
 use std::{

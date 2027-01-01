@@ -438,3 +438,39 @@ fn only_one_warm_engine_and_bounded_preload() {
     assert_eq!(klar_av_windows_pressure(94),2);
     assert_eq!(klar_av_windows_pressure(u32::MAX),1);
 }
+
+// Defender events are observations, never authorization to delete a file.
+#[no_mangle]
+pub extern "C" fn klar_defender_event(id: u32) -> u32 {
+    match id {
+        1116 => 1, // detection
+        1117 => 2, // action taken
+        1118 | 1119 => 3, // action failed
+        _ => 0,
+    }
+}
+
+// Unknown fields must never produce a positive status. AMRunningMode must
+// also be Normal; passive Defender is not the system's active antivirus.
+#[no_mangle]
+pub unsafe extern "C" fn klar_defender_state(flags: *const u8, len: usize) -> u32 {
+    if len != 4 || flags.is_null() { return 0; }
+    match core::slice::from_raw_parts(flags, len) {
+        b"1111" => 1,
+        x if x.iter().all(|c|matches!(c,b'0'|b'1'|b'?')) && x.contains(&b'0') => 2,
+        _ => 0,
+    }
+}
+
+#[test]
+fn defender_requires_active_mode() {
+    unsafe {
+        for (state, expected) in [("1111",1),("1110",2),("0???",2),("111?",0),("111",0),("x000",0)] {
+            assert_eq!(klar_defender_state(state.as_ptr(),state.len()),expected);
+        }
+    }
+    assert_eq!(klar_defender_event(1116),1);
+    assert_eq!(klar_defender_event(1117),2);
+    assert_eq!(klar_defender_event(1119),3);
+    assert_eq!(klar_defender_event(0),0);
+}

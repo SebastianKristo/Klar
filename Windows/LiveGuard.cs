@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics.Eventing.Reader;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,20 +36,52 @@ public partial class Main {
         }catch(Exception ex){guardStatus=ex.Message;}
     }
     string defenderStatus="Defender • ukjent";
+    string defenderEvent="Venter på Defender-loggen …";
+    EventLogWatcher? ObserveDetections(CancellationToken token){
+        EventLogWatcher? watcher=null;
+        try{
+            var query=new EventLogQuery(@"Microsoft-Windows-Windows Defender/Operational",PathType.LogName,
+                "*[System[(EventID=1116 or EventID=1117 or EventID=1118 or EventID=1119)]]");
+            watcher=new EventLogWatcher(query);
+            watcher.EventRecordWritten+=(_,e)=>{
+                using var record=e.EventRecord;
+                if(token.IsCancellationRequested)return;
+                uint kind=record==null?0:Native.klar_defender_event((uint)record.Id);
+                Dispatcher.InvokeAsync(()=>{
+                    if(token.IsCancellationRequested)return;
+                    defenderEvent=kind switch {
+                        1=>"Defender registrerte et funn. Se beskyttelsesloggen.",
+                        2=>"Defender utførte et tiltak. Se beskyttelsesloggen.",
+                        3=>"Et Defender-tiltak mislyktes. Sjekk Windows-sikkerhet.",
+                        _=>"Defender-loggen er utilgjengelig."
+                    };
+                    if(kind==1||kind==3)tray.ShowBalloonTip(6000,"Klar",defenderEvent,Forms.ToolTipIcon.Warning);
+                });
+            };
+            watcher.Enabled=true;
+            defenderEvent="Lytter etter nye Defender-hendelser.";
+            return watcher;
+        }catch(Exception ex)when(ex is EventLogException or UnauthorizedAccessException or System.Security.SecurityException){
+            watcher?.Dispose();
+            defenderEvent="Defender-loggen er utilgjengelig.";
+            return null;
+        }
+    }
     async Task ObserveDefender(CancellationToken token){
-        string? previous=null;
+        using var events=ObserveDetections(token);
+        uint? previous=null;
         try{
             while(!token.IsCancellationRequested){
-                string status;
-                try {status=await ReadTools(true,token,true);}
-                catch(Exception){status="unknown";}
+                uint status;
+                try {status=Native.DefenderState(await ReadTools(true,token,true));}
+                catch(Exception){status=0;}
                 token.ThrowIfCancellationRequested();
                 defenderStatus=status switch{
-                    "on"=>"Defender • sanntidsvern på",
-                    "off"=>"Defender • sanntidsvern av eller begrenset",
+                    1=>"Defender • sanntidsvern på",
+                    2=>"Defender • sanntidsvern av eller begrenset",
                     _=>"Defender • ukjent status"
                 };
-                if(status=="off" && previous!="off")
+                if(status==2 && previous!=2)
                     tray.ShowBalloonTip(6000,"Klar",defenderStatus+". Sjekk Windows-sikkerhet.",Forms.ToolTipIcon.Warning);
                 previous=status;
                 await Task.Delay(TimeSpan.FromMinutes(3),token);

@@ -45,11 +45,15 @@ internal sealed class VirusEngine {
         return Convert.ToHexString(hash.GetHashAndReset());
     }
     internal VirusEngine(string library,string database){
-        db=database;generation=Stamp();
-        var lib=NativeLibrary.Load(library,typeof(VirusEngine).Assembly,
-            DllImportSearchPath.UseDllDirectoryForDependencies|DllImportSearchPath.System32);
-        string[] names=["cl_init","cl_engine_new","cl_load","cl_engine_compile","cl_retver","cl_engine_set_num","cl_engine_free","cl_scanfile"];
-        api=names.Select(n=>NativeLibrary.GetExport(lib,n)).ToArray();
+        db=database;
+        // Resolve the DLL while hashing. Both must finish before cl_load.
+        var digest=Task.Run(Stamp);
+        try {
+            var lib=NativeLibrary.Load(library,typeof(VirusEngine).Assembly,
+                DllImportSearchPath.UseDllDirectoryForDependencies|DllImportSearchPath.System32);
+            string[] names=["cl_init","cl_engine_new","cl_load","cl_engine_compile","cl_retver","cl_engine_set_num","cl_engine_free","cl_scanfile"];
+            api=names.Select(n=>NativeLibrary.GetExport(lib,n)).ToArray();
+        } finally { generation=digest.GetAwaiter().GetResult(); }
         engine=klar_av_open(api,db);
         if(engine==IntPtr.Zero||Stamp()!=generation)throw new InvalidOperationException("Kontroller ClamAV 1.4/1.5 og virusdatabasen.");
     }

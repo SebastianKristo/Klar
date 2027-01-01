@@ -26,21 +26,93 @@ bool klar_verified_file(const struct stat *before,const struct stat *after,int32
 }
 unsigned klar_response_failures(void){return atomic_load(&failures);}
 
-es_new_client_result_t klar_endpoint_start(es_client_t **out) {
-    if(!out)return ES_NEW_CLIENT_RESULT_ERR_INVALID_ARGUMENT;
+#include <dispatch/dispatch.h>
+#include <mach/mach_time.h>
+
+typedef int32_t (*scan_fd)(int,const char *);
+extern int32_t klar_exec_inspect(const char *, size_t, const uint64_t *, scan_fd);
+static atomic_uint pending, incomplete, outstanding;
+static atomic_bool stopping;
+unsigned klar_incomplete_events(void) {return atomic_load(&incomplete);}
+
+static bool known(const es_file_t *file) {
+    uint64_t key[5];
+    identity(&file->stat,key);
+    return klar_deny_exec(key);
+}
+static int32_t inspect(const es_file_t *file, scan_fd scan) {
+    if(file->path_truncated || !S_ISREG(file->stat.st_mode))return 3;
+    uint64_t key[5];
+    identity(&file->stat,key);
+    return klar_exec_inspect(file->path.data,file->path.length,key,scan);
+}
+
+static void reply(es_client_t *client,const es_message_t *m,bool deny) {
+    if(es_respond_auth_result(client,m,deny ? ES_AUTH_RESULT_DENY : ES_AUTH_RESULT_ALLOW,false)
+        !=ES_RESPOND_RESULT_SUCCESS)atomic_fetch_add(&failures,1);
+}
+
+extern uint64_t klar_budget_ns(uint64_t,uint64_t,uint32_t,uint32_t);
+
+// Keep the message alive until both paths finish, even if the reply has
+// already gone out. Bound pending scans separately from retained messages.
+void klar_dispatch_inspection(uint64_t budget,int32_t (^scan)(void),
+                              void (^complete)(int32_t),void (^dispose)(void)) {
+    __block atomic_bool answered=false;
+    __block atomic_int owners=2;
+    void (^finish)(int32_t)=^(int32_t code){
+        if(!atomic_exchange(&answered,true))complete(code);
+        if(atomic_fetch_sub(&owners,1)==1)dispose();
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)budget),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{finish(3);});
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        finish(scan());
+    });
+}
+
+// One ES client per host. The registered descriptor scanner must remain
+// valid until shutdown completes. It may return 1 only for a named detection.
+es_new_client_result_t klar_endpoint_start(es_client_t **out,scan_fd scan) {
+    if(!out || !scan)return ES_NEW_CLIENT_RESULT_ERR_INVALID_ARGUMENT;
     *out=NULL;
+    atomic_store(&stopping,false);
+    mach_timebase_info_data_t timebase={0};
+    if(mach_timebase_info(&timebase)!=KERN_SUCCESS)return ES_NEW_CLIENT_RESULT_ERR_INTERNAL;
     es_client_t *client=NULL;
     es_new_client_result_t result=es_new_client(&client,^(es_client_t *c,const es_message_t *m){
         if(m->event_type!=ES_EVENT_TYPE_AUTH_EXEC)return;
-        uint64_t key[5];
-        identity(&m->event.exec.target->executable->stat,key);
-        bool deny=klar_deny_exec(key);
-        if(!deny && m->version>=2 && m->event.exec.script) {
-            identity(&m->event.exec.script->stat,key);
-            deny=klar_deny_exec(key);
+        const es_file_t *target=m->event.exec.target->executable;
+        const es_file_t *script=m->version>=2 ? m->event.exec.script : NULL;
+        if(known(target) || (script && known(script))){ reply(c,m,true); return; }
+        uint64_t budget=klar_budget_ns(mach_absolute_time(),m->deadline,timebase.numer,timebase.denom);
+        bool busy=!budget || atomic_load(&stopping) || atomic_load(&outstanding)>=128;
+        if(!busy && atomic_fetch_add(&pending,1)>=8){
+            atomic_fetch_sub(&pending,1);
+            busy=true;
         }
-        if(es_respond_auth_result(c,m,deny ? ES_AUTH_RESULT_DENY : ES_AUTH_RESULT_ALLOW,false)!=ES_RESPOND_RESULT_SUCCESS)
-            atomic_fetch_add(&failures,1);
+        if(busy){
+            atomic_fetch_add(&incomplete,1);
+            reply(c,m,false);
+            return;
+        }
+        atomic_fetch_add(&outstanding,1);
+        es_retain_message(m);
+        klar_dispatch_inspection(budget, ^{
+            int32_t code=inspect(script ? script : target,scan);
+            if(script && code!=1){
+                int32_t other=inspect(target,scan);
+                if(other!=0)code=other;
+            }
+            atomic_fetch_sub(&pending,1);
+            return code;
+        }, ^(int32_t code){
+            if(code!=0 && code!=1)atomic_fetch_add(&incomplete,1);
+            reply(c,m,code==1);
+        }, ^{
+            es_release_message(m);
+            atomic_fetch_sub(&outstanding,1);
+        });
     });
     if(result!=ES_NEW_CLIENT_RESULT_SUCCESS)return result;
     const es_event_type_t event=ES_EVENT_TYPE_AUTH_EXEC;
@@ -50,4 +122,15 @@ es_new_client_result_t klar_endpoint_start(es_client_t **out) {
     }
     *out=client;
     return result;
+}
+
+// Called by the owner from outside the callback. Keep the client and scanner
+// alive until the owner can guarantee exclusive access to es_delete_client.
+bool klar_endpoint_drain(es_client_t *client) {
+    if(!client)return false;
+    if(!atomic_exchange(&stopping,true) && es_unsubscribe_all(client)!=ES_RETURN_SUCCESS){
+        atomic_store(&stopping,false);
+        return false;
+    }
+    return !atomic_load(&outstanding) && !atomic_load(&pending);
 }

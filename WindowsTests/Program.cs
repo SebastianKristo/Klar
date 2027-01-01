@@ -3,6 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using KlarWin;
+if(Native.DefenderState("1111")!=1 || Native.DefenderState("1110")!=2 ||
+   Native.DefenderState("1?11")!=0 || Native.klar_defender_event(1118)!=3)
+    throw new Exception("Defender status ABI");
 if(Native.klar_av_windows_pressure(95)!=2 || Native.klar_av_retention(900,0,1,0,2,1)!=0 ||
     Native.klar_av_retention(900,0,1,1,2,1)!=60 || Native.klar_av_retention(900,0,1,1,1,0)!=0)
     throw new Exception("engine retention ABI");

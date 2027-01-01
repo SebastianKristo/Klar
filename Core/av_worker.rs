@@ -76,6 +76,29 @@ fn db_stamp(dir: &Path) -> io::Result<Vec<(PathBuf, [u64; 5])>> {
     entries.sort();
     Ok(entries)
 }
+// Darwin F_RDADVISE schedules disk reads without copying database contents
+// into the worker. This is only a hint. libclamav still reads and verifies
+// every signature file, including those outside the prefetch budget.
+fn prefetch_database(entries: &[(PathBuf, [u64; 5])]) {
+    use std::os::fd::AsRawFd;
+    #[repr(C)]
+    struct ReadAdvice { offset: i64, count: i32 }
+    extern "C" { fn fcntl(fd: i32, cmd: i32, ...) -> i32; }
+    let mut left = 32 * 1024 * 1024;
+    for (path, _) in entries {
+        if left == 0 { break; }
+        if !matches!(path.extension().and_then(OsStr::to_str), Some("cvd" | "cld")) {
+            continue;
+        }
+        let Ok(file) = fs::OpenOptions::new().read(true).custom_flags(0x100 | 4).open(path) else { continue };
+        let Ok(meta) = file.metadata() else { continue };
+        if !meta.is_file() || meta.len() == 0 { continue; }
+        let count = meta.len().min(left).min(16 * 1024 * 1024);
+        let hint = ReadAdvice { offset: 0, count: count as i32 };
+        unsafe { fcntl(file.as_raw_fd(), 44, &hint as *const ReadAdvice); }
+        left -= count;
+    }
+}
 struct Engine {
     engine: Ptr,
     scan: unsafe extern "C" fn(i32, *const c_char, *mut *const c_char, Ptr, Ptr, *mut u32) -> i32,
@@ -296,6 +319,7 @@ fn main() -> io::Result<()> {
     let generation = db_stamp(&db)?;
     let timing = std::env::var_os("KLAR_AV_TIMING").is_some();
     let started = std::time::Instant::now();
+    prefetch_database(&generation);
     let engine = unsafe {
         let handle = dlopen(lib.as_ptr(), 2);
         if handle.is_null() {

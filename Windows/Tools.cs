@@ -36,7 +36,7 @@ public partial class Main {
         var output=new TextBox{IsReadOnly=true,IsReadOnlyCaretVisible=true,FontFamily=new FontFamily("Consolas"),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
             Padding=new Thickness(14),Background=new SolidColorBrush(Color.FromArgb(50,0,0,35)),
-            BorderThickness=new Thickness(0),Foreground=Brushes.White,Height=protection?210:245,
+            BorderThickness=new Thickness(0),Foreground=Brushes.White,Height=protection?179:245,
             Text=protection?"Klikk på Les status.":"Velg Søk med WinGet for å se tilgjengelige oppdateringer."};
         stack.Children.Add(new Border{CornerRadius=new CornerRadius(14),Padding=new Thickness(4),
             Background=new SolidColorBrush(Color.FromArgb(28,255,255,255)),Child=output});
@@ -80,7 +80,7 @@ public partial class Main {
             all.Click+=(_,_)=>SetGuard(true,all.IsChecked);
             stack.Children.Add(toggle);stack.Children.Add(all);stack.Children.Add(removable);stack.Children.Add(status);
             var refresh=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-            refresh.Tick+=(_,_)=>status.Text=Antivirus.LoadStatus+"\n"+guardStatus+"\n"+defenderStatus;
+            refresh.Tick+=(_,_)=>status.Text=Antivirus.LoadStatus+"\n"+guardStatus+"\n"+defenderStatus+"\n"+defenderEvent;
             refresh.Start();
             window.Closed+=(_,_)=>refresh.Stop();
             window.Loaded+=(_,_)=>query.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -115,14 +115,15 @@ public partial class Main {
             start.ArgumentList.Add(summary ? """
                 $ErrorActionPreference='Stop'
                 $s=Get-MpComputerStatus
-                if ($null -eq $s.RealTimeProtectionEnabled -or $null -eq $s.OnAccessProtectionEnabled -or $null -eq $s.AntivirusEnabled) { 'unknown' }
-                elseif ($s.AntivirusEnabled -and $s.RealTimeProtectionEnabled -and $s.OnAccessProtectionEnabled) { 'on' }
-                else { 'off' }
+                function Bit($v){if($null -eq $v){'?'}elseif($v){'1'}else{'0'}}
+                $normal=if($s.AMRunningMode){Bit ($s.AMRunningMode -eq 'Normal')}else{'?'}
+                "$(Bit $s.AntivirusEnabled)$(Bit $s.RealTimeProtectionEnabled)$(Bit $s.OnAccessProtectionEnabled)$normal"
                 """ : """
                 $ErrorActionPreference='Stop'
                 [Console]::OutputEncoding=[Text.Encoding]::UTF8
                 $s=Get-MpComputerStatus
                 function State($v){if($null -eq $v){'Ukjent'}elseif($v){'På'}else{'Av'}}
+                "Defender-modus           $($s.AMRunningMode)"
                 "Antivirus                $(State $s.AntivirusEnabled)"
                 "Sanntidsbeskyttelse      $(State $s.RealTimeProtectionEnabled)"
                 "Kontroll ved tilgang    $(State $s.OnAccessProtectionEnabled)"

@@ -22,9 +22,12 @@ with tempfile.TemporaryDirectory() as tmp:
     original = 'PathBuf::from(format!("{base}/var/lib/clamav"))'
     assert source.count(original) == 1
     shutil.copy(root / 'Endpoint/verdict.rs', work)
+    shutil.copy(root / "Endpoint/inspect.rs", work)
+    shutil.copy(root / "Endpoint/host.rs", work)
+    source = source.replace('    // Out-of-band signal.', '    let engine=Box::leak(Box::new(engine));\n    host::attach(engine,db.clone(),generation.clone())?;\n    // Out-of-band signal.')
     hook = 'let status = unsafe { av::verdict(status, virus) };'
     assert source.count(hook) == 1
-    source = 'mod verdict;\n' + source.replace(hook, hook + (root / 'Endpoint/probe.rs').read_text())
+    source = 'mod verdict; mod host;\n' + source.replace(hook, hook + (root / 'Endpoint/probe.rs').read_text())
     (work / 'worker.rs').write_text(source.replace(original, 'PathBuf::from("testdb")'))
     subprocess.run(['rustc', '--edition', '2021', '-O', 'worker.rs'], cwd=work, check=True)
     archive = work / 'sample.zip'
