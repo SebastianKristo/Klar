@@ -49,6 +49,9 @@ final class ResidentAV: @unchecked Sendable {
             }
         }
     }
+    // A simultaneous app launch and monitor start used to let both
+    // preparations acquire opposite locks and both abandon preloading.
+    private static let preparation = NSLock()
     private let lock = NSLock()
     private var worker: Process?
     private var input: FileHandle?
@@ -118,6 +121,8 @@ final class ResidentAV: @unchecked Sendable {
         // protection and explicit requests never use this speculative gate.
         let monitoring=self === Self.live || UserDefaults.standard.bool(forKey:"watch")
         guard klar_av_preload(klar_av_mac_pressure(),monitoring ? 1:0)==1 else{return}
+        guard Self.preparation.try() else {return}
+        defer {Self.preparation.unlock()}
         guard lock.try() else {return}
         defer {lock.unlock()}
         guard worker?.isRunning != true else {return}
@@ -214,7 +219,9 @@ final class ResidentAV: @unchecked Sendable {
                             }
                             result.files=n;result.cached=hits
                             if self === Self.live {
+                                let outcome=klar_live_outcome(UInt64(paths.count),UInt64(n),UInt64(hits),UInt64(errors),UInt64(result.links),UInt64(result.findings.count))
                                 result.skipped=Int(klar_live_incomplete(UInt64(paths.count),UInt64(n),UInt64(hits),UInt64(errors),UInt64(result.links)))
+                                if outcome & 4 != 0 {result.skipped=max(result.skipped,1)}
                             } else {result.skipped=errors}
                             return result
                         }

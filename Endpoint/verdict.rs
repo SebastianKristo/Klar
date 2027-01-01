@@ -1,3 +1,5 @@
+#[cfg(klar_endpoint_bridge)]
+mod bridge;
 #[path = "inspect.rs"]
 pub mod inspect;
 // Mach timebase ticks to nanoseconds. Leave 100 ms for the ES reply.

@@ -7,7 +7,7 @@ enum Utility {static func binary(_ name:String)->String? {"/opt/homebrew/bin/"+n
   let file=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer {try? FileManager.default.removeItem(at:file)}
   try Data("klar test".utf8).write(to:file)
-  ResidentAV.live.prepare()
+  DispatchQueue.concurrentPerform(iterations:16) { i in (i%2==0 ? ResidentAV.live : ResidentAV.shared).prepare() }
   ResidentAV.shared.prepare()
   for _ in 0..<300 where ResidentAV.loadStatus != "Kompilerer signaturer …" {Thread.sleep(forTimeInterval:0.01)}
   precondition(ResidentAV.loadStatus=="Kompilerer signaturer …")

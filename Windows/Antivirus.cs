@@ -14,6 +14,16 @@ namespace KlarWin;
 
 // Runs only in an isolated child with private stdin/stdout. Rust owns the
 // libclamav ABI. A database change ends the worker and drops its entire cache.
+[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+internal sealed record LiveReport(int Scanned,int Cached,int Errors,int Links,string[] Findings) {
+    internal uint Outcome(int expected){
+        if(Scanned<0 || Cached<0 || Errors<0 || Links<0 || Findings==null || Findings.Any(string.IsNullOrWhiteSpace))
+            throw new IOException("Ugyldig svar fra ClamAV.");
+        return Native.klar_live_outcome((ulong)expected,(ulong)Scanned,(ulong)Cached,(ulong)Errors,(ulong)Links,(ulong)Findings.Length);
+    }
+    internal string Summary=>$"ClamAV • {Scanned} skannet • {Cached} gjenbrukt • {Findings.Length} funn"+(Links>0?$" • {Links} lenker utelatt":"");
+}
+
 internal sealed class VirusEngine {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate uint Loaded(uint count);
@@ -45,8 +55,16 @@ internal sealed class VirusEngine {
         void ReadDigest(int i){
             if(rows[i] is not FileInfo f || (f.Attributes&FileAttributes.ReparsePoint)!=0)
                 throw new IOException("Ukjent databaseformat.");
-            using var stream=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
-            digests[i]=SHA256.HashData(stream);
+            // Hash every byte before and after load. Reuse a large buffer per
+            // lane instead of issuing thousands of small digest updates.
+            using var stream=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.SequentialScan);
+            using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(262144);
+            try{
+                int n;
+                while((n=stream.Read(buffer))>0)sha.AppendData(buffer,0,n);
+                digests[i]=sha.GetHashAndReset();
+            }finally{System.Buffers.ArrayPool<byte>.Shared.Return(buffer,clearArray:true);}
         }
         // Overlap independent signature files, never their contribution to
         // the generation digest. Preserve ordinal filename and hash order.
@@ -119,10 +137,13 @@ internal sealed class VirusEngine {
         }
     }
     internal string Run(string root)=>Run([root],false);
-    internal string Run(string[] paths,bool filesOnly){
+    internal string Run(string[] paths,bool filesOnly)=>Run(paths,filesOnly,false);
+    internal string Run(string[] paths,bool filesOnly,bool wire){
+
         if(Stamp()!=generation)return "RELOAD";
         // Startup liveness check has no files or results that can race an
         // update. All real batches still validate before AND after scanning.
+        if(filesOnly && paths.Length==0 && wire)return JsonSerializer.Serialize(new LiveReport(0,0,0,0,[]));
         if(filesOnly && paths.Length==0)
             return "ClamAV • 0 skannet • 0 gjenbrukt • 0 funn\n0 hoppet over\n";
         var threats=new List<string>();
@@ -178,6 +199,11 @@ internal sealed class VirusEngine {
             }catch(Exception e)when(e is IOException or UnauthorizedAccessException){skipped++;}
         }
         Flush();
+        if(wire){
+            if(Stamp()!=generation)return "RELOAD";
+            threats.Sort(StringComparer.Ordinal);
+            return JsonSerializer.Serialize(new LiveReport(scanned,cached,skipped,links,threats.ToArray()));
+        }
         if(filesOnly)skipped=checked((int)Native.klar_live_incomplete((ulong)paths.Length,(ulong)scanned,(ulong)cached,(ulong)skipped,(ulong)links));
         threats.Sort(StringComparer.Ordinal);
         if(Stamp()!=generation)return "RELOAD";
@@ -240,7 +266,7 @@ internal sealed class Antivirus {
             Console.Error.WriteLine("KLAR_AV_READY");
             while(Console.ReadLine() is string line){
                 var result=line.StartsWith("[",StringComparison.Ordinal)
-                    ?av.Run(JsonSerializer.Deserialize<string[]>(line)??throw new IOException(),true)
+                    ?av.Run(JsonSerializer.Deserialize<string[]>(line)??throw new IOException(),true,true)
                     :av.Run(JsonSerializer.Deserialize<string>(line)??throw new IOException());
                 Console.WriteLine(JsonSerializer.Serialize(result));
                 if(result=="RELOAD")return;
@@ -296,7 +322,12 @@ internal sealed class Antivirus {
         }finally{foreground.gate.Release();}
     }
     internal static Task<string> Run(string folder,CancellationToken token)=>foreground.Request(JsonSerializer.Serialize(folder),token);
-    internal static Task<string> RunFiles(string[] files,CancellationToken token)=>background.Request(JsonSerializer.Serialize(files),token);
+    static readonly JsonSerializerOptions LiveJson=new(){RespectRequiredConstructorParameters=true};
+    internal static async Task<LiveReport> RunFiles(string[] files,CancellationToken token){
+        var reply=await background.Request(JsonSerializer.Serialize(files),token);
+        if(!reply.StartsWith("{",StringComparison.Ordinal))throw new IOException(reply);
+        return JsonSerializer.Deserialize<LiveReport>(reply,LiveJson)??throw new IOException("Tomt svar fra ClamAV.");
+    }
     async Task<string> Request(string request,CancellationToken token){
         await gate.WaitAsync(token);
         try{

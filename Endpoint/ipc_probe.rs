@@ -1,21 +1,15 @@
-#[allow(dead_code)]
-mod transport;
+mod bridge;
+use bridge::klar_engine_inspect as scan;
 #[path = "verdict.rs"]
 mod verdict;
 use std::{
-    ffi::{c_char, CStr},
     fs::{self, File},
     os::{
         fd::{AsRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::MetadataExt, net::UnixStream},
     },
     process::{Command, Stdio},
-    sync::OnceLock,
 };
-static CONTROL: OnceLock<UnixStream> = OnceLock::new();
-unsafe extern "C" fn scan(fd: i32, name: *const c_char) -> i32 {
-    transport::request(CONTROL.get().unwrap(), fd, CStr::from_ptr(name)).unwrap_or(3)
-}
 fn check(path: &str) -> i32 {
     let file = fs::canonicalize(path).unwrap();
     let stat = file.metadata().unwrap();
@@ -36,8 +30,11 @@ fn main() {
         .stdin(Stdio::from(OwnedFd::from(server)))
         .spawn()
         .unwrap();
-    transport::ready(&client).unwrap();
-    CONTROL.set(client).unwrap();
+    assert!(unsafe { bridge::klar_engine_connect(client.as_raw_fd()) });
+    drop(client);
+    let (bad, other) = UnixStream::pair().unwrap();
+    drop(other);
+    assert!(!unsafe { bridge::klar_engine_connect(bad.as_raw_fd()) });
     fs::write("clean", b"plain").unwrap();
     std::thread::scope(|s| {
         for _ in 0..4 {
@@ -59,11 +56,7 @@ fn main() {
     assert_eq!(check("sample.zip"), 0);
     fs::write("testdb/local.ndb", b"changed").unwrap();
     assert!(!matches!(check("clean"), 0 | 1));
-    CONTROL
-        .get()
-        .unwrap()
-        .shutdown(std::net::Shutdown::Both)
-        .unwrap();
+    bridge::klar_engine_disconnect();
     assert!(child.wait().unwrap().success());
     assert!(!matches!(check("clean"), 0 | 1));
     println!(

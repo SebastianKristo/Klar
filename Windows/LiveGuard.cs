@@ -160,14 +160,15 @@ public partial class Main {
                 refresh=Environment.TickCount64+(failures==0?3000L:Native.klar_guard_poll(0,failures));
             }
             Refresh();
-            async Task<string> Inspect(string[] paths){
+            async Task<(LiveReport report,uint flags)> Inspect(string[] paths){
                 uint retries=0;
                 while(true){
                     token.ThrowIfCancellationRequested();
                     try {
                         var reply=await Antivirus.RunFiles(paths,token);
-                        if(reply.StartsWith("ClamAV • ",StringComparison.Ordinal))return reply;
-                        throw new IOException(reply);
+                        var flags=reply.Outcome(paths.Length);
+                        if(paths.Length==0 && flags!=0)throw new IOException("Ugyldig oppstartssvar fra ClamAV.");
+                        return (reply,flags);
                     }catch(Exception ex)when(ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException){
                         token.ThrowIfCancellationRequested();
                         guardStatus="ClamAV utilgjengelig. Prøver på nytt. "+ex.Message;
@@ -181,8 +182,7 @@ public partial class Main {
             bool incomplete=false;
             while(!token.IsCancellationRequested){
                 if(Environment.TickCount64>=refresh || !broken.IsEmpty)Refresh();
-                if(!last.StartsWith("ClamAV • "))throw new IOException(last);
-                guardStatus=lost!=0?"Hendelser tapt. Kjør manuelt søk.":$"Overvåker {watchers.Count} disker • "+last.Split('\n')[0];
+                guardStatus=lost!=0?"Hendelser tapt. Kjør manuelt søk.":$"Overvåker {watchers.Count} disker • "+last.report.Summary;
                 if(lost!=0&&!alerted){tray.ShowBalloonTip(5000,"Klar",guardStatus,Forms.ToolTipIcon.Warning);alerted=true;}
                 if(incomplete && lost==0)guardStatus="Ufullstendig filkontroll. Kjør manuelt søk.";
                 if(failures!=0)guardStatus+=" • Mangler disktilgang. Prøver på nytt.";
@@ -231,13 +231,15 @@ public partial class Main {
                 if(suspect!=null)tray.ShowBalloonTip(5000,"Klar • Sjekk filnavn",suspect,Forms.ToolTipIcon.Warning);
                 last=await Inspect(files.Select(x=>x.path).ToArray());
                 token.ThrowIfCancellationRequested();
-                var lines=last.Split('\n',3);
-                if(!incomplete && lines.Length>1 && lines[1].Contains("ufullstendig kontroll")){
+                if((last.flags&2)!=0){
+                    if(!incomplete)tray.ShowBalloonTip(5000,"Klar • Ufullstendig kontroll",
+                        "En eller flere filer kunne ikke bekreftes. Kjør manuelt søk.",Forms.ToolTipIcon.Warning);
                     incomplete=true;
-                    tray.ShowBalloonTip(5000,"Klar • Ufullstendig kontroll",lines[1],Forms.ToolTipIcon.Warning);
                 }
-                if(lines.Length==3&&lines[2].Length>0)
-                    tray.ShowBalloonTip(10000,"Klar • Mulig skadevare",lines[2][..Math.Min(220,lines[2].Length)],Forms.ToolTipIcon.Warning);
+                if((last.flags&1)!=0){
+                    var details=string.Join("\n",last.report.Findings);
+                    tray.ShowBalloonTip(10000,"Klar • Mulig skadevare",details[..Math.Min(220,details.Length)],Forms.ToolTipIcon.Warning);
+                }
             }
         }catch(Exception ex){
             if(!token.IsCancellationRequested){

@@ -58,6 +58,12 @@ try{
     var mixed=av.Run([sample,Path.Combine(root.FullName,"gone.txt")],true);
     if(!mixed.Contains("ufullstendig kontroll") || !mixed.Contains(sample))throw new Exception(mixed);
     Console.WriteLine("OK: incomplete batch preserves detection");
+#if KLAR_LIVE_WIRE
+    var wire=av.Run([sample,Path.Combine(root.FullName,"gone.txt")],true,true);
+    var report=System.Text.Json.JsonSerializer.Deserialize<LiveReport>(wire)??throw new Exception(wire);
+    if(report.Outcome(2)!=3 || !report.Findings.Single().Contains(sample))throw new Exception(wire);
+    Console.WriteLine("OK: structured live report retains alert and incomplete status");
+#endif
     File.AppendAllText(secondDb,"\n");
     Check("RELOAD");
 }finally{root.Delete(true);}

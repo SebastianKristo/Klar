@@ -144,3 +144,17 @@ bool klar_endpoint_drain(es_client_t *client) {
     }
     return !atomic_load(&outstanding) && !atomic_load(&pending);
 }
+
+// The host owns the parent end of a private socketpair to the unprivileged
+// worker. No subscription is made until that worker confirms compilation.
+extern bool klar_engine_connect(int);
+extern void klar_engine_disconnect(void);
+extern int32_t klar_engine_inspect(int,const char *);
+es_new_client_result_t klar_endpoint_start_connected(es_client_t **out,int channel) {
+    if(!out)return ES_NEW_CLIENT_RESULT_ERR_INVALID_ARGUMENT;
+    *out=NULL;
+    if(!klar_engine_connect(channel))return ES_NEW_CLIENT_RESULT_ERR_INTERNAL;
+    es_new_client_result_t result=klar_endpoint_start(out,klar_engine_inspect);
+    if(result!=ES_NEW_CLIENT_RESULT_SUCCESS)klar_engine_disconnect();
+    return result;
+}

@@ -583,3 +583,29 @@ fn startup_signals_and_pressure() {
         assert_eq!(klar_av_preload(pressure, 0), u32::from(pressure == 0));
     }
 }
+
+// Bit 0 is independent of coverage. A partial scan must still alert on
+// confirmed findings. Bit 1 means incomplete, bit 2 inconsistent counters.
+#[no_mangle]
+pub extern "C" fn klar_live_outcome(expected: u64, scanned: u64, reused: u64,
+    errors: u64, links: u64, findings: u64) -> u32 {
+    let found = u32::from(findings != 0);
+    let total = scanned.checked_add(reused)
+        .and_then(|n| n.checked_add(errors))
+        .and_then(|n| n.checked_add(links));
+    if total != Some(expected) || findings > scanned {
+        return found | 6;
+    }
+    found | if errors != 0 || links != 0 { 2 } else { 0 }
+}
+
+#[test]
+fn live_alerts_survive_missing_and_inconsistent_replies() {
+    assert_eq!(klar_live_outcome(0,0,0,0,0,0),0);
+    assert_eq!(klar_live_outcome(2,1,1,0,0,1),1);
+    assert_eq!(klar_live_outcome(2,1,0,0,1,0),2);
+    assert_eq!(klar_live_outcome(2,1,0,1,0,1),3);
+    assert_eq!(klar_live_outcome(2,1,0,0,0,1),7);
+    assert_eq!(klar_live_outcome(1,0,1,0,0,1),7);
+    assert_eq!(klar_live_outcome(1,u64::MAX,2,0,0,0),6);
+}

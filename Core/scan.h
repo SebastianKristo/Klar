@@ -78,6 +78,7 @@ bool klar_av_hex(const uint8_t *,size_t,uint8_t *,size_t,bool);
 uint32_t klar_av_mac_pressure(void);
 uint32_t klar_av_retention(uint64_t age,uint32_t pressure,uint32_t monitoring,uint32_t live,uint32_t workers,uint32_t ready);
 uint32_t klar_av_idle_seconds(uint64_t age, uint32_t pressure, uint32_t enabled);
+uint32_t klar_live_outcome(uint64_t expected,uint64_t scanned,uint64_t reused,uint64_t errors,uint64_t links,uint64_t findings);
 uint64_t klar_live_incomplete(uint64_t expected,uint64_t scanned,uint64_t reused,uint64_t errors,uint64_t links);
 uint32_t klar_directory_access(const char *path);
 uint32_t klar_av_preload(uint32_t pressure,uint32_t monitoring);

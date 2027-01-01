@@ -14,6 +14,7 @@ internal static class Native {
         var raw=System.Text.Encoding.ASCII.GetBytes(fields);
         return klar_defender_state(raw,(nuint)raw.Length);
     }
+    [DllImport(Core)] internal static extern uint klar_live_outcome(ulong expected,ulong scanned,ulong reused,ulong errors,ulong links,ulong findings);
     [DllImport(Core)] internal static extern ulong klar_live_incomplete(ulong expected,ulong scanned,ulong reused,ulong errors,ulong links);
     [DllImport(Core)] internal static extern uint klar_av_limit_workers(uint requested,uint pressure);
     [DllImport(Core)] internal static extern uint klar_av_retention(ulong age,uint pressure,uint monitoring,uint live,uint workers,uint ready);

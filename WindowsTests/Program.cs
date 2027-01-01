@@ -125,3 +125,7 @@ try {
     Console.WriteLine("OK: Rust FFI, sample collision, lens, CPU, network, recommendations");
     Console.WriteLine("OK: categories, old temp files, link loop, digest, changed original, cancellation");
 }finally{root.Delete(true);}
+var mixedReport=new LiveReport(1,1,1,0,["test • alert"]);
+if(mixedReport.Outcome(3)!=3 || mixedReport.Outcome(4)!=7 ||
+   new LiveReport(0,2,0,0,[]).Outcome(2)!=0)throw new Exception("live report");
+Console.WriteLine("OK: mixed live report retains alert and incomplete status");
