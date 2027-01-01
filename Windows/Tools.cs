@@ -85,7 +85,7 @@ public partial class Main {
             window.Closed+=(_,_)=>refresh.Stop();
             window.Loaded+=(_,_)=>query.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(toggle.IsChecked!=true && Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ClamAV","database")))
-                _=Task.Run(()=>{if(Antivirus.Pressure()==0)Antivirus.Prepare();});
+                _=Task.Run(Antivirus.PrepareOnDemand);
             var scan=Add("ClamAV • Nedlastinger",()=>{});
             scan.Click+=async (_,_)=>{
                 scan.IsEnabled=query.IsEnabled=false;

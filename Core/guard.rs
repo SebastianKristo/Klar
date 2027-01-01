@@ -545,3 +545,41 @@ fn pressure_limits_concurrency_not_coverage(){
     }
     assert_eq!(klar_av_limit_workers(0,2),0);
 }
+
+// Only speculative starts are pressure-gated. A live monitor must remain
+// available, and a direct scan never consults this gate.
+#[no_mangle]
+pub extern "C" fn klar_av_preload(pressure: u32, monitoring: u32) -> u32 {
+    u32::from(monitoring == 1 || pressure == 0)
+}
+
+// A diagnostic that merely contains the marker must not imply readiness.
+// Both hosts pass a complete line without its newline. 0 = loading,
+// 1 = compiling, 2 = ready. Delayed diagnostics cannot regress a phase.
+#[no_mangle]
+pub unsafe extern "C" fn klar_av_phase(current: u32, ptr: *const u8, len: usize) -> u32 {
+    if current >= 2 || ptr.is_null() || len == 0 || len > 32 {
+        return current;
+    }
+    let line = core::slice::from_raw_parts(ptr, len);
+    match line.strip_suffix(b"\r").unwrap_or(line) {
+        b"KLAR_AV_READY" => 2,
+        b"KLAR_AV_COMPILING" => 1,
+        _ => current,
+    }
+}
+
+#[test]
+fn startup_signals_and_pressure() {
+    let phase = |prior, line: &[u8]| unsafe { klar_av_phase(prior, line.as_ptr(), line.len()) };
+    assert_eq!(phase(0, b"KLAR_AV_COMPILING"), 1);
+    assert_eq!(phase(1, b"warning: KLAR_AV_READY"), 1);
+    assert_eq!(phase(1, b"KLAR_AV_REA"), 1);
+    assert_eq!(phase(1, b"KLAR_AV_READY\r"), 2);
+    assert_eq!(phase(2, b"KLAR_AV_COMPILING"), 2);
+    assert_eq!(phase(0, b"KLAR_AV_READY"), 2);
+    for pressure in [0, 1, 2, u32::MAX] {
+        assert_eq!(klar_av_preload(pressure, 1), 1);
+        assert_eq!(klar_av_preload(pressure, 0), u32::from(pressure == 0));
+    }
+}

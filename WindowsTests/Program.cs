@@ -3,6 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using KlarWin;
+var marker=System.Text.Encoding.UTF8.GetBytes("KLAR_AV_READY");
+if(Native.klar_av_phase(1,marker,(nuint)marker.Length)!=2 || Native.klar_av_preload(1,0)!=0 || Native.klar_av_preload(2,1)!=1)
+    throw new Exception("worker status ABI");
 if(Native.klar_av_limit_workers(8,2)!=1 || Native.klar_av_limit_workers(8,1)!=2)throw new Exception("pressure ABI");
 if(Native.klar_digest_workers(8,3,1)!=1 || Native.klar_scan_workers(8,48,0,1,8)!=2)throw new Exception("scan scheduling ABI");
 if(Native.klar_defender_event(1121)!=4 || Native.klar_defender_event(1122)!=5 || Native.klar_defender_event(1129)!=6)throw new Exception("ASR ABI");

@@ -182,7 +182,12 @@ struct MainView:View {
         .onChange(of:checkFiles,initial:true){ _,enabled in
             if enabled {Task.detached(priority:.utility){ResidentAV.shared.prepare()}}
         }
-        .onChange(of:m.area){FX.play("select")}
+        .onChange(of:m.area){ _, next in
+            FX.play("select")
+            if next == .guarding && !m.done {
+                Task.detached(priority:.utility){ResidentAV.shared.prepare()}
+            }
+        }
         .onChange(of:m.stage){old,new in if !m.background.isEmpty {return} else if old==nil && new != nil {FX.play("start")} else if new==nil && !m.done {FX.play("stop")} else if new != nil {FX.play("tap")}}
         .onChange(of:m.done){if m.done {FX.play("finish")}}
         .onChange(of:m.selected){FX.play("tap")}

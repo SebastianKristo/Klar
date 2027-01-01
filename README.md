@@ -1,8 +1,12 @@
-# Klar 4.13.0 for Mac og Windows (testutgave)
+# Klar 4.13.1 for Mac og Windows (testutgave)
 
 [Last ned for Mac med Apple Silicon](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Mac.zip) · [Last ned for Windows x64](https://github.com/SebastianKristo/Klar/releases/latest/download/Klar-Windows-x64.zip)
 
 Klar viser systembelastning og hjelper deg å gjennomgå filer før opprydding. Mac-utgaven krever macOS 14 eller nyere. Dette er testutgaver. Mac-appen er lokalt signert uten notarisering. Windows-appen mangler Authenticode-signatur.
+
+## Nytt i 4.13.1
+
+Motorstatus skiller mellom innlasting, kompilering og klar motor. Rust kontrollerer statusmeldingene og styrer når motoren kan forhåndslastes. På Mac kan Beskyttelse begynne å laste ClamAV når du åpner modulen og minnepresset er lavt. På Windows viser Klar når Defender blokkerer en handling eller bare logger den. Den separate testen for blokkering før kjøring følger ikke med som aktivt vern.
 
 ## Nytt i 4.13.0
 

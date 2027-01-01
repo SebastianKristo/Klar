@@ -6,6 +6,8 @@ using System.Collections.Generic;
 
 namespace KlarWin;
 internal static class Native {
+    [DllImport(Core)] internal static extern uint klar_av_preload(uint pressure,uint monitoring);
+    [DllImport(Core)] internal static extern uint klar_av_phase(uint current,byte[] line,nuint length);
     [DllImport(Core)] internal static extern uint klar_defender_event(uint id);
     [DllImport(Core)] static extern uint klar_defender_state(byte[] bits,nuint length);
     internal static uint DefenderState(string fields){

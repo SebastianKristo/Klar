@@ -10,7 +10,7 @@ final class ResidentAV: @unchecked Sendable {
     // Separate lock: UI reads must never queue behind a scan. Track the
     // process itself so that a loan between live and manual scans is free.
     private static let statusLock = NSLock()
-    private enum Phase {case loading, compiling, ready}
+    private enum Phase:UInt32 {case loading, compiling, ready}
     private static var engines = [ObjectIdentifier:Phase]()
     static var loadStatus:String {
         statusLock.withLock {
@@ -26,21 +26,26 @@ final class ResidentAV: @unchecked Sendable {
             statusLock.withLock { engines[key]=nil }
         }
         DispatchQueue.global(qos:.utility).async {
-            var tail=Data()
-            let marker=Data("KLAR_AV_READY\n".utf8)
-            let compiling=Data("KLAR_AV_COMPILING\n".utf8)
+            var line=[UInt8]()
+            line.reserveCapacity(33)
             var bytes=[UInt8](repeating:0,count:4096)
             while true {
                 let n=bytes.withUnsafeMutableBytes {Darwin.read(reader.fileDescriptor,$0.baseAddress,$0.count)}
                 if n<0 && errno==EINTR {continue}
                 guard n>0 else {break}
-                tail.append(contentsOf:bytes.prefix(n))
-                if tail.range(of:marker) != nil {
-                    statusLock.withLock { if engines[key] != nil {engines[key] = .ready} }
-                } else if tail.range(of:compiling) != nil {
-                    statusLock.withLock { if engines[key] == .loading {engines[key] = .compiling} }
+                for byte in bytes.prefix(n) {
+                    if byte==10 {
+                        if !line.isEmpty && line.count<=32 {
+                            statusLock.withLock {
+                                guard let phase=engines[key] else{return}
+                                engines[key]=Phase(rawValue:klar_av_phase(phase.rawValue,line,line.count))
+                            }
+                        }
+                        line.removeAll(keepingCapacity:true)
+                    } else if line.count<33 {
+                        line.append(byte)
+                    }
                 }
-                tail=tail.suffix(max(marker.count,compiling.count)-1)
             }
         }
     }
@@ -111,8 +116,8 @@ final class ResidentAV: @unchecked Sendable {
     func prepare() {
         // Manual Smart Care is on demand under memory pressure. Live
         // protection and explicit requests never use this speculative gate.
-        if self === Self.shared && !UserDefaults.standard.bool(forKey:"watch")
-            && klar_av_mac_pressure() != 0 {return}
+        let monitoring=self === Self.live || UserDefaults.standard.bool(forKey:"watch")
+        guard klar_av_preload(klar_av_mac_pressure(),monitoring ? 1:0)==1 else{return}
         guard lock.try() else {return}
         defer {lock.unlock()}
         guard worker?.isRunning != true else {return}

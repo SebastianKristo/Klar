@@ -249,9 +249,10 @@ internal sealed class Antivirus {
             var child=new Process{StartInfo=config,EnableRaisingEvents=true};
             child.Exited+=(sender,args)=>engines.TryRemove(child,out _);
             child.ErrorDataReceived+=(sender,args)=>{
-                if(args.Data=="KLAR_AV_COMPILING")engines.TryUpdate(child,Phase.Compiling,Phase.Loading);
-                if(args.Data=="KLAR_AV_READY" && !engines.TryUpdate(child,Phase.Ready,Phase.Compiling))
-                    engines.TryUpdate(child,Phase.Ready,Phase.Loading);
+                if(args.Data is not {Length: >0 and <=32} text || !engines.TryGetValue(child,out var phase))return;
+                var line=Encoding.UTF8.GetBytes(text);
+                var next=(Phase)Native.klar_av_phase((uint)phase,line,(nuint)line.Length);
+                if(next!=phase)engines.TryUpdate(child,next,phase);
             };
             worker=child;
             engines[child]=Phase.Loading;
@@ -261,6 +262,9 @@ internal sealed class Antivirus {
             }catch{Stop();throw;}
         }
         return worker;
+    }
+    internal static void PrepareOnDemand(){
+        if(Native.klar_av_preload(Pressure(),Monitoring?1u:0u)==1)Prepare();
     }
     internal static void Prepare(){
         // Do not wait for, cancel or duplicate an active scan.
